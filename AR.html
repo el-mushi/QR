@@ -411,13 +411,129 @@
                 dot.className = "w-1.5 h-1.5 rounded-full bg-slate-400";
             }
         }
-// ... existing code ... -->
+
         /**
-         * Mapea coordenadas desde el video
+         * Mapea coordenadas desde el frame de video original
          * al contenedor renderizado con object-fit: cover
          */
         function mapSourcePointToViewport(sx, sy, srcWidth, srcHeight, viewWidth, viewHeight, mirrorX = false) {
-// ... existing code ... -->
+            const scale = Math.max(viewWidth / srcWidth, viewHeight / srcHeight);
+            const scaledW = srcWidth * scale;
+            const scaledH = srcHeight * scale;
+            const offsetX = (viewWidth - scaledW) / 2;
+            const offsetY = (viewHeight - scaledH) / 2;
+
+            let vx = sx * scale + offsetX;
+            const vy = sy * scale + offsetY;
+
+            if (mirrorX) {
+                vx = viewWidth - vx;
+            }
+            return { x: vx, y: vy };
+        }
+
+        /**
+         * Detecta el QR y sus 4 esquinas usando jsQR
+         */
+        function detectQrWithJsQr(sourceEl, srcWidth, srcHeight) {
+            if (typeof window.jsQR !== "function") return null;
+
+            const maxDim = 640;
+            const ratio = Math.min(1, maxDim / Math.max(srcWidth, srcHeight));
+            const targetW = Math.max(1, Math.round(srcWidth * ratio));
+            const targetH = Math.max(1, Math.round(srcHeight * ratio));
+
+            if (offscreenCanvas.width !== targetW || offscreenCanvas.height !== targetH) {
+                offscreenCanvas.width = targetW;
+                offscreenCanvas.height = targetH;
+            }
+
+            offscreenCtx.drawImage(sourceEl, 0, 0, targetW, targetH);
+            const imageData = offscreenCtx.getImageData(0, 0, targetW, targetH);
+            const code = window.jsQR(imageData.data, targetW, targetH, {
+                inversionAttempts: "dontInvert"
+            });
+
+            if (!code || !code.data) return null;
+
+            const invRatio = 1 / ratio;
+            const loc = code.location;
+            return {
+                rawValue: code.data,
+                corners: [
+                    { x: loc.topLeftCorner.x * invRatio, y: loc.topLeftCorner.y * invRatio },
+                    { x: loc.topRightCorner.x * invRatio, y: loc.topRightCorner.y * invRatio },
+                    { x: loc.bottomRightCorner.x * invRatio, y: loc.bottomRightCorner.y * invRatio },
+                    { x: loc.bottomLeftCorner.x * invRatio, y: loc.bottomLeftCorner.y * invRatio }
+                ]
+            };
+        }
+
+        /**
+         * Dibuja el polígono y las esquineras AR en tiempo real sobre el visor
+         */
+        function renderArCanvasOverlay(canvas, corners, alpha) {
+            const rect = canvas.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            const targetW = Math.round(rect.width * dpr);
+            const targetH = Math.round(rect.height * dpr);
+
+            if (canvas.width !== targetW || canvas.height !== targetH) {
+                canvas.width = targetW;
+                canvas.height = targetH;
+            }
+
+            const ctx = canvas.getContext("2d");
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ctx.clearRect(0, 0, rect.width, rect.height);
+
+            if (!corners || corners.length !== 4 || alpha <= 0) {
+                ctx.restore();
+                return;
+            }
+
+            ctx.globalAlpha = alpha;
+
+            // Relleno translúcido del área QR
+            ctx.beginPath();
+            ctx.moveTo(corners[0].x, corners[0].y);
+            for (let i = 1; i < 4; i++) {
+                ctx.lineTo(corners[i].x, corners[i].y);
+            }
+            ctx.closePath();
+            ctx.fillStyle = "rgba(16, 185, 129, 0.14)";
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "rgba(52, 211, 153, 0.75)";
+            ctx.stroke();
+
+            // Esquineras reforzadas estilo visor AR
+            ctx.lineWidth = 4;
+            ctx.lineCap = "round";
+            ctx.strokeStyle = "#10b981";
+            for (let i = 0; i < 4; i++) {
+                const curr = corners[i];
+                const prev = corners[(i + 3) % 4];
+                const next = corners[(i + 1) % 4];
+
+                const v1x = prev.x - curr.x;
+                const v1y = prev.y - curr.y;
+                const len1 = Math.hypot(v1x, v1y) || 1;
+
+                const v2x = next.x - curr.x;
+                const v2y = next.y - curr.y;
+                const len2 = Math.hypot(v2x, v2y) || 1;
+
+                const arm = Math.min(22, len1 * 0.28, len2 * 0.28);
+
+                ctx.beginPath();
+                ctx.moveTo(curr.x + (v1x / len1) * arm, curr.y + (v1y / len1) * arm);
+                ctx.lineTo(curr.x, curr.y);
+                ctx.lineTo(curr.x + (v2x / len2) * arm, curr.y + (v2y / len2) * arm);
+                ctx.stroke();
+            }
+
             ctx.restore();
         }
 
@@ -445,11 +561,9 @@
                         mapSourcePointToViewport(pt.x, pt.y, srcW, srcH, rect.width, rect.height, isFrontCamera)
                     );
 
-                    // Punto superior central del QR para anclar el cartel flotante
                     const minY = Math.min(...mappedCorners.map(c => c.y));
                     const avgX = mappedCorners.reduce((acc, c) => acc + c.x, 0) / mappedCorners.length;
 
-                    // Mantener el cartel siempre dentro de los bordes visibles del visor
                     const clampedX = Math.max(95, Math.min(rect.width - 95, avgX));
                     const clampedY = Math.max(78, Math.min(rect.height - 20, minY - 6));
 
@@ -463,7 +577,6 @@
                     arTrackState.lastSeenAt = now;
                     arTrackState.visible = true;
 
-                    // Disparar actualización de tarjeta y toast de 3s si es un QR nuevo o reingresó
                     const isNewOrReentered = (detection.rawValue !== lastAnnouncedRaw) || ((now - lastSeenTimestamp) > 2200);
                     lastSeenTimestamp = now;
 
@@ -478,7 +591,6 @@
                 }
             }
 
-            // Interpolación suave (Lerp) y retención de 450ms para evitar parpadeos
             const timeSinceSeen = now - arTrackState.lastSeenAt;
             if (arTrackState.visible && timeSinceSeen <= 450) {
                 const lerpFactor = 0.35;
@@ -506,7 +618,22 @@
          * Enumera cámaras disponibles una vez otorgados los permisos
          */
         async function populateCameras() {
-// ... existing code ... -->
+            try {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const videoDevices = devices.filter(d => d.kind === "videoinput");
+                const select = document.getElementById("camera-select");
+
+                if (videoDevices.length > 0) {
+                    const prevVal = select.value;
+                    select.innerHTML = "";
+                    videoDevices.forEach((cam, idx) => {
+                        const opt = document.createElement("option");
+                        opt.value = cam.deviceId;
+                        opt.textContent = cam.label || `Cámara ${idx + 1}`;
+                        select.appendChild(opt);
+                    });
+
                     if (prevVal && videoDevices.some(d => d.deviceId === prevVal)) {
                         select.value = prevVal;
                     } else {
@@ -518,131 +645,357 @@
                         select.classList.remove("hidden");
                     }
                 }
-            } catch (err) {}
-        }
-
-        /**
-         * Inicia la cámara física con respaldo automático ante restricciones de hardware
-         */
-        async function startCameraScanner() {
-            await stopCameraScanner();
-
-            const placeholder = document.getElementById("camera-placeholder");
-            const errorBox = document.getElementById("camera-error-box");
-            const errorTitle = document.getElementById("camera-error-title");
-            const errorDetail = document.getElementById("camera-error-detail");
-            const video = document.getElementById("qr-video");
-            const btnText = document.getElementById("btn-camera-text");
-            const btnToggle = document.getElementById("btn-toggle-camera");
-            const select = document.getElementById("camera-select");
-
-            errorBox.classList.add("hidden");
-
-            try {
-                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                    throw new Error("UNSUPPORTED_API");
-                }
-
-                // Intento 1: Cámara seleccionada o cámara trasera ideal
-                let stream = null;
-                try {
-                    const preferredConstraints = (select.value && !select.classList.contains("hidden"))
-                        ? { video: { deviceId: { exact: select.value } }, audio: false }
-                        : { video: { facingMode: { ideal: "environment" } }, audio: false };
-                    stream = await navigator.mediaDevices.getUserMedia(preferredConstraints);
-                } catch (firstErr) {
-                    // Intento 2: Respaldo universal { video: true } para notebooks y webcams simples
-                    stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-                }
-
-                mediaStream = stream;
-                const track = stream.getVideoTracks()[0];
-                const settings = track && track.getSettings ? track.getSettings() : {};
-                isFrontCamera = settings.facingMode === "user";
-
-                video.srcObject = mediaStream;
-                video.setAttribute("playsinline", "true");
-                await video.play();
-
-                placeholder.classList.add("hidden");
-                video.classList.remove("hidden");
-
-                isCameraActive = true;
-                lastAnnouncedRaw = "";
-                arTrackState.visible = false;
-                setArHeaderStatus("active", "Cámara AR Activa");
-
-                btnText.textContent = "Detener cámara";
-                btnToggle.classList.replace("bg-slate-900", "bg-rose-600");
-                btnToggle.classList.replace("hover:bg-slate-800", "hover:bg-rose-700");
-
-                await populateCameras();
-                animFrameId = requestAnimationFrame(arTrackingLoop);
             } catch (err) {
-                isCameraActive = false;
-                placeholder.classList.remove("hidden");
-                video.classList.add("hidden");
-                errorBox.classList.remove("hidden");
-                setArHeaderStatus("idle", "Sin cámara");
-
-                if (err.message === "UNSUPPORTED_API" || !window.isSecureContext) {
-                    errorTitle.textContent = "Contexto no seguro o navegador sin soporte";
-                    errorDetail.textContent = "La cámara requiere HTTPS o localhost. Podés subir una imagen o pegar el texto manualmente.";
-                } else if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
-                    errorTitle.textContent = "Permiso de cámara bloqueado";
-                    errorDetail.textContent = "Habilitá el permiso de cámara en tu navegador o usá la opción 'Subir imagen'.";
-                } else if (err.name === "NotFoundError" || err.name === "DevicesNotFoundError") {
-                    errorTitle.textContent = "No se detectó ninguna cámara";
-                    errorDetail.textContent = "Conectá una cámara o subí una imagen con el código QR para extraer los datos.";
-                } else {
-                    errorTitle.textContent = "No se pudo abrir la cámara";
-                    errorDetail.textContent = "Es posible que otra aplicación esté usando la cámara. Probá subir una imagen.";
-                }
+                // Ignorar si el navegador restringe etiquetas de dispositivos
             }
         }
-
-        /**
-         * Detiene la cámara y limpia la capa de Realidad Aumentada
-         */
-        async function stopCameraScanner() {
-            const placeholder = document.getElementById("camera-placeholder");
-            const video = document.getElementById("qr-video");
-            const overlayCanvas = document.getElementById("ar-overlay-canvas");
-            const badge = document.getElementById("ar-floating-badge");
-
-            const btnText = document.getElementById("btn-camera-text");
-            const btnToggle = document.getElementById("btn-toggle-camera");
-
-            isCameraActive = false;
-            if (animFrameId) {
-                cancelAnimationFrame(animFrameId);
-                animFrameId = null;
-            }
-
-            if (mediaStream) {
-                mediaStream.getTracks().forEach(track => track.stop());
-                mediaStream = null;
-            }
-
-            video.srcObject = null;
-            video.classList.add("hidden");
-            placeholder.classList.remove("hidden");
-
-            badge.style.opacity = "0";
-            arTrackState.visible = false;
-            renderArCanvasOverlay(overlayCanvas, null, 0);
-            setArHeaderStatus("idle", "En espera");
-
-            btnText.textContent = "Iniciar cámara";
-            btnToggle.classList.replace("bg-rose-600", "bg-slate-900");
-            btnToggle.classList.replace("hover:bg-rose-700", "hover:bg-slate-800");
-        }
-
+// ... existing code ... -->
         /**
          * Decodifica un archivo de imagen subido con jsQR
          */
         function scanImageFile(file) {
-// ... existing code ... -->
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (event) {
+                const img = new Image();
+                img.onload = function () {
+                    const detection = detectQrWithJsQr(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+                    if (detection && detection.rawValue) {
+                        handleQrDetected(detection.rawValue, "Imagen subida", true);
+                    } else {
+                        showToast("No se encontró ningún código QR válido en la imagen");
+                    }
+                };
+                img.onerror = function () {
+                    showToast("No se pudo cargar el archivo de imagen");
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        /**
+         * Diccionario de etiquetas estándar EMVCo MPM
+         */
+        const EMV_TAG_NAMES = {
+            "00": "Formato Payload (Version)",
+            "01": "Método de Iniciación",
+            "26": "Cuenta Comercio (MAI 26)",
+            "27": "Cuenta Comercio (MAI 27)",
+            "33": "Red / Proveedor Pagos (MAI 33)",
+            "52": "Categoría Comercio (MCC)",
+            "53": "Moneda (ISO 4217)",
+            "54": "Monto de Transacción",
+            "58": "Código de País",
+            "59": "Nombre del Comercio",
+            "60": "Ciudad del Comercio",
+            "61": "Código Postal",
+            "62": "Datos Adicionales",
+            "63": "Suma de Verificación (CRC)"
+        };
+
+        /**
+         * Parser TLV recursivo para cadenas EMVCo
+         */
+        function parseEmvTlv(raw) {
+            const entries = [];
+            let idx = 0;
+
+            while (idx + 4 <= raw.length) {
+                const tag = raw.slice(idx, idx + 2);
+                const lenStr = raw.slice(idx + 2, idx + 4);
+                const len = parseInt(lenStr, 10);
+
+                if (isNaN(len) || len < 0 || idx + 4 + len > raw.length) {
+                    break;
+                }
+
+                const value = raw.slice(idx + 4, idx + 4 + len);
+                entries.push({
+                    tag,
+                    name: EMV_TAG_NAMES[tag] || `Etiqueta ${tag}`,
+                    length: len,
+                    value
+                });
+                idx += 4 + len;
+            }
+            return entries;
+        }
+
+        /**
+         * Extrae información estructurada del comercio desde la cadena QR
+         */
+        function extractMerchantInfo(rawText) {
+            const clean = (rawText || "").trim();
+            const tlvEntries = parseEmvTlv(clean);
+            const tagMap = {};
+            tlvEntries.forEach(item => {
+                tagMap[item.tag] = item.value;
+            });
+
+            // Tag 59: Nombre del comercio
+            let merchantName = tagMap["59"] ? tagMap["59"].trim() : "";
+            if (!merchantName) {
+                const fallbackMatch = clean.match(/59(\d{2})/);
+                if (fallbackMatch) {
+                    const mLen = parseInt(fallbackMatch[1], 10);
+                    const startVal = fallbackMatch.index + 4;
+                    merchantName = clean.slice(startVal, startVal + mLen).trim();
+                }
+            }
+
+            // Tag 60: Ciudad
+            const merchantCity = tagMap["60"] ? tagMap["60"].trim() : "No especificada";
+
+            // Tag 33 / 26 / 27: Sub-TLV para proveedor (sub-tag 00)
+            let provider = "Estándar EMVCo";
+            const maiRaw = tagMap["33"] || tagMap["26"] || tagMap["27"] || "";
+            if (maiRaw) {
+                const subEntries = parseEmvTlv(maiRaw);
+                const gui = subEntries.find(s => s.tag === "00");
+                provider = gui ? gui.value : maiRaw.slice(0, 28);
+            }
+
+            // Tag 58 (País) y Tag 53 (Moneda)
+            const country = tagMap["58"] || "—";
+            const currencyCode = tagMap["53"] || "";
+            const currencyLabel = (currencyCode === "032" || currencyCode === "32") ? "ARS ($)" : (currencyCode || "—");
+
+            return {
+                raw: clean,
+                isValidEmv: tlvEntries.length > 0 && Boolean(merchantName),
+                merchantName: merchantName || clean.slice(0, 42) || "Desconocido",
+                merchantCity,
+                provider,
+                countryAndCurrency: `${country} / ${currencyLabel}`,
+                tlvEntries
+            };
+        }
+
+        /**
+         * Notificación toast general inferior
+         */
+        let generalToastTimer = null;
+        function showToast(message) {
+            const container = document.getElementById("toast-container");
+            const textEl = document.getElementById("toast-text");
+            textEl.textContent = message;
+
+            container.classList.remove("opacity-0", "translate-y-4");
+            container.classList.add("opacity-100", "translate-y-0");
+
+            if (generalToastTimer) clearTimeout(generalToastTimer);
+            generalToastTimer = setTimeout(() => {
+                container.classList.remove("opacity-100", "translate-y-0");
+                container.classList.add("opacity-0", "translate-y-4");
+            }, 2600);
+        }
+
+        /**
+         * Toast destacado de 3 segundos con el NOMBRE del comercio escaneado
+         */
+        let merchantToastTimer = null;
+        function showMerchantToast(merchantName) {
+            const toast = document.getElementById("merchant-toast");
+            const nameEl = document.getElementById("merchant-toast-name");
+            const barEl = document.getElementById("merchant-toast-bar");
+
+            nameEl.textContent = merchantName;
+
+            // Reiniciar animación de la barra de progreso de 3 segundos
+            barEl.classList.remove("animate-toast-progress");
+            void barEl.offsetWidth;
+            barEl.classList.add("animate-toast-progress");
+
+            toast.classList.remove("opacity-0", "-translate-y-4", "scale-95");
+            toast.classList.add("opacity-100", "translate-y-0", "scale-100");
+
+            if (merchantToastTimer) clearTimeout(merchantToastTimer);
+            merchantToastTimer = setTimeout(() => {
+                toast.classList.remove("opacity-100", "translate-y-0", "scale-100");
+                toast.classList.add("opacity-0", "-translate-y-4", "scale-95");
+            }, 3000);
+        }
+
+        /**
+         * Emite un breve tono de confirmación usando Web Audio API
+         */
+        function playBeepSound() {
+            if (!soundEnabled) return;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(880, ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + 0.09);
+                gain.gain.setValueAtTime(0.08, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.15);
+            } catch (e) {}
+        }
+
+        /**
+         * Copia texto al portapapeles de forma compatible con iframes y navegadores modernos
+         */
+        function copyTextToClipboard(text, successMsg) {
+            if (!text) return;
+            const textarea = document.createElement("textarea");
+            textarea.value = text;
+            textarea.style.position = "fixed";
+            textarea.style.opacity = "0";
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand("copy");
+                showToast(successMsg || "Copiado al portapapeles");
+            } catch (err) {
+                showToast("No se pudo copiar el texto");
+            }
+            document.body.removeChild(textarea);
+        }
+
+        /**
+         * Guarda y renderiza el historial local en localStorage
+         */
+        function getHistory() {
+            try {
+                return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveToHistory(parsed, sourceLabel) {
+            try {
+                const list = getHistory();
+                const filtered = list.filter(item => item.raw !== parsed.raw);
+                filtered.unshift({
+                    merchantName: parsed.merchantName,
+                    merchantCity: parsed.merchantCity,
+                    raw: parsed.raw,
+                    source: sourceLabel,
+                    time: new Date().toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })
+                });
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered.slice(0, 10)));
+                renderHistory();
+            } catch (e) {}
+        }
+
+        function renderHistory() {
+            const list = getHistory();
+            const ul = document.getElementById("history-list");
+            const empty = document.getElementById("history-empty");
+            const clearBtn = document.getElementById("btn-clear-history");
+
+            ul.innerHTML = "";
+            if (list.length === 0) {
+                empty.classList.remove("hidden");
+                clearBtn.classList.add("hidden");
+                return;
+            }
+
+            empty.classList.add("hidden");
+            clearBtn.classList.remove("hidden");
+
+            list.forEach(item => {
+                const li = document.createElement("li");
+                li.className = "py-3 flex items-center justify-between gap-3 hover:bg-slate-50 px-2 rounded-xl transition cursor-pointer";
+                li.innerHTML = `
+                    <div class="min-w-0">
+                        <p class="font-display font-bold text-sm text-slate-900 truncate">${escapeHtml(item.merchantName)}</p>
+                        <p class="text-xs text-slate-500 truncate">${escapeHtml(item.merchantCity)} · ${escapeHtml(item.source)} · ${escapeHtml(item.time)}</p>
+                    </div>
+                    <span class="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg shrink-0">Ver</span>
+                `;
+                li.addEventListener("click", () => {
+                    handleQrDetected(item.raw, "Historial", false);
+                });
+                ul.appendChild(li);
+            });
+        }
+
+        function escapeHtml(str) {
+            return String(str || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        /**
+         * Procesa un QR detectado, actualiza la interfaz y dispara el toast de 3 segundos
+         */
+        function handleQrDetected(rawText, sourceLabel = "Escáner", notify = true) {
+            const trimmed = (rawText || "").trim();
+            if (!trimmed) return null;
+
+            const parsed = extractMerchantInfo(trimmed);
+            currentParsedData = parsed;
+
+            const card = document.getElementById("result-card");
+            const statusDot = document.getElementById("status-dot");
+            const statusBadge = document.getElementById("status-badge");
+            const timestampEl = document.getElementById("result-timestamp");
+            const emptyState = document.getElementById("empty-result-state");
+            const activeState = document.getElementById("active-result-state");
+
+            statusDot.className = "w-2 h-2 rounded-full bg-emerald-400";
+            statusBadge.textContent = `Lectura exitosa (${sourceLabel})`;
+            timestampEl.textContent = new Date().toLocaleTimeString("es-AR");
+
+            emptyState.classList.add("hidden");
+            activeState.classList.remove("hidden");
+
+            document.getElementById("merchant-name-output").textContent = parsed.merchantName;
+            document.getElementById("merchant-city-output").textContent = parsed.merchantCity;
+            document.getElementById("merchant-provider-output").textContent = parsed.provider;
+            document.getElementById("merchant-country-output").textContent = parsed.countryAndCurrency;
+            document.getElementById("raw-text-output").textContent = parsed.raw;
+
+            // Poblar tabla TLV
+            const tbody = document.getElementById("tlv-table-body");
+            tbody.innerHTML = "";
+            if (parsed.tlvEntries.length > 0) {
+                parsed.tlvEntries.forEach(entry => {
+                    const tr = document.createElement("tr");
+                    const isMerchantTag = entry.tag === "59";
+                    tr.className = isMerchantTag ? "bg-emerald-50/70 font-semibold text-emerald-950" : "text-slate-700";
+                    tr.innerHTML = `
+                        <td class="py-2 px-3">${escapeHtml(entry.tag)}</td>
+                        <td class="py-2 px-3 font-sans">${escapeHtml(entry.name)}</td>
+                        <td class="py-2 px-3">${String(entry.length).padStart(2, "0")}</td>
+                        <td class="py-2 px-3 break-all">${escapeHtml(entry.value)}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            } else {
+                const tr = document.createElement("tr");
+                tr.innerHTML = `<td colspan="4" class="py-3 px-3 text-center text-slate-400 font-sans">El contenido no sigue el formato EMVCo TLV estándar.</td>`;
+                tbody.appendChild(tr);
+            }
+
+            card.classList.remove("animate-detected");
+            void card.offsetWidth;
+            card.classList.add("animate-detected");
+
+            if (notify) {
+                playBeepSound();
+                showMerchantToast(parsed.merchantName);
+                saveToHistory(parsed, sourceLabel);
+            }
+
+            return parsed;
+        }
+
+        /**
+         * Inicialización de eventos de la interfaz
+         */
         document.addEventListener("DOMContentLoaded", () => {
             renderHistory();
 
@@ -663,5 +1016,69 @@
             });
 
             // Escaneo desde archivo de imagen
-            document.getElementById("qr-file-input").addEventListener("change", async (e) => {
-// ... existing code ... -->
+            document.getElementById("qr-file-input").addEventListener("change", (e) => {
+                const file = e.target.files && e.target.files[0];
+                if (file) {
+                    scanImageFile(file);
+                    e.target.value = "";
+                }
+            });
+
+            // Botón de sonido ON/OFF
+            document.getElementById("btn-sound-toggle").addEventListener("click", () => {
+                soundEnabled = !soundEnabled;
+                const label = document.getElementById("sound-label");
+                const icon = document.getElementById("sound-icon");
+                label.textContent = soundEnabled ? "Sonido: ON" : "Sonido: OFF";
+                icon.className = soundEnabled ? "text-emerald-600" : "text-slate-400";
+                showToast(soundEnabled ? "Sonido activado" : "Sonido silenciado");
+            });
+
+            // Copiar nombre del comercio
+            document.getElementById("btn-copy-name").addEventListener("click", () => {
+                if (currentParsedData && currentParsedData.merchantName) {
+                    copyTextToClipboard(currentParsedData.merchantName, `Copiado: ${currentParsedData.merchantName}`);
+                }
+            });
+
+            // Copiar cadena cruda
+            document.getElementById("btn-copy-raw").addEventListener("click", () => {
+                if (currentParsedData && currentParsedData.raw) {
+                    copyTextToClipboard(currentParsedData.raw, "Texto crudo copiado");
+                }
+            });
+
+            // Cargar ejemplo y ejecutar extracción
+            document.getElementById("btn-load-example").addEventListener("click", () => {
+                const input = document.getElementById("manual-qr-input");
+                input.value = EXAMPLE_QR_STRING;
+                handleQrDetected(EXAMPLE_QR_STRING, "Ejemplo", true);
+            });
+
+            // Procesar entrada manual
+            document.getElementById("btn-parse-manual").addEventListener("click", () => {
+                const val = document.getElementById("manual-qr-input").value.trim();
+                if (!val) {
+                    showToast("Ingresá o pegá primero el texto del QR");
+                    return;
+                }
+                handleQrDetected(val, "Manual", true);
+            });
+
+            document.getElementById("manual-qr-input").addEventListener("keydown", (e) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    document.getElementById("btn-parse-manual").click();
+                }
+            });
+
+            // Limpiar historial
+            document.getElementById("btn-clear-history").addEventListener("click", () => {
+                localStorage.removeItem(STORAGE_KEY);
+                renderHistory();
+                showToast("Historial eliminado");
+            });
+        });
+    </script>
+</body>
+</html>
