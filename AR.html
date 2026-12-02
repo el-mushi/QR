@@ -6,6 +6,8 @@
     <title>Lector QR Comercio</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js para renderizado 3D en Realidad Aumentada -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <!-- Librería universal jsQR (devuelve coordenadas exactas de las 4 esquinas en todos los navegadores) -->
     <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
     <!-- Google Fonts: Plus Jakarta Sans & Inter -->
@@ -58,7 +60,21 @@
             pointer-events: none;
             z-index: 15;
         }
-        /* Etiqueta flotante de Realidad Aumentada anclada al QR */
+        /* Lienzo WebGL transparente de Three.js para el cartel 3D flotante */
+        #three-ar-container {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 22;
+        }
+        #three-ar-container canvas {
+            width: 100% !important;
+            height: 100% !important;
+            display: block;
+        }
+        /* Etiqueta flotante auxiliar HTML (respaldo si WebGL no está disponible) */
         #ar-floating-badge {
             position: absolute;
             top: 0;
@@ -144,18 +160,18 @@
 
     <main class="flex-1 max-w-3xl w-full mx-auto px-4 py-5 sm:py-7 space-y-5">
 
-        <!-- 1. ESCÁNER DE CÁMARA CON REALIDAD AUMENTADA (Parte superior) -->
+        <!-- 1. ESCÁNER DE CÁMARA CON REALIDAD AUMENTADA 3D (Parte superior) -->
         <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                     <div class="flex items-center gap-2">
-                        <h2 class="font-display font-bold text-base sm:text-lg text-slate-900">Escáner con Cámara AR</h2>
+                        <h2 class="font-display font-bold text-base sm:text-lg text-slate-900">Escáner con Cámara AR 3D</h2>
                         <span id="ar-status-pill" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
                             <span id="ar-status-dot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
                             <span id="ar-status-text">En espera</span>
                         </span>
                     </div>
-                    <p class="text-xs text-slate-500 mt-0.5">Apuntá al QR para ver flotar el nombre del comercio sobre el código</p>
+                    <p class="text-xs text-slate-500 mt-0.5">Apuntá al QR para ver flotar en 3D el nombre del comercio sobre el código</p>
                 </div>
 
                 <!-- Selector de Cámara -->
@@ -166,14 +182,14 @@
                 </div>
             </div>
 
-            <!-- Visor de Cámara + Simulador + Canvas AR + Etiqueta Flotante -->
-            <!-- Visor de Cámara + Canvas AR + Etiqueta Flotante -->
+            <!-- Visor de Cámara + Canvas AR + Escena 3D Three.js + Etiqueta Flotante -->
             <div id="ar-viewport" class="border border-slate-800 flex flex-col items-center justify-center shadow-inner">
                 <video id="qr-video" playsinline autoplay muted class="hidden"></video>
                 <canvas id="ar-overlay-canvas"></canvas>
+                <div id="three-ar-container"></div>
 
-                <!-- Etiqueta flotante de Realidad Aumentada posicionada en tiempo real sobre el QR -->
-                <div id="ar-floating-badge" class="opacity-0" style="transform: translate3d(-9999px, -9999px, 0);">
+                <!-- Etiqueta flotante HTML de respaldo (solo visible si WebGL falla) -->
+                <div id="ar-floating-badge" class="opacity-0 hidden" style="transform: translate3d(-9999px, -9999px, 0);">
                     <div class="relative -translate-x-1/2 -translate-y-full pb-2.5 flex flex-col items-center">
                         <div class="bg-slate-950/90 backdrop-blur-md text-white px-4 py-2.5 rounded-2xl border-2 border-emerald-400 shadow-[0_12px_32px_rgba(16,185,129,0.5)] flex items-center gap-2.5 max-w-[84vw] sm:max-w-xs">
                             <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping shrink-0"></span>
@@ -184,32 +200,33 @@
                                 </span>
                             </div>
                         </div>
-                        <!-- Flecha direccional apuntando al QR -->
                         <div class="w-3.5 h-3.5 bg-slate-950/95 border-r-2 border-b-2 border-emerald-400 rotate-45 -mt-2"></div>
                     </div>
                 </div>
 
                 <!-- Placeholder cuando la cámara está apagada -->
-                <div id="camera-placeholder" class="relative z-10 p-6 text-center space-y-3 max-w-md">
-                    <div class="w-14 h-14 rounded-2xl bg-slate-800 text-emerald-400 mx-auto flex items-center justify-center border border-slate-700">
+                <div id="camera-placeholder" class="p-6 text-center space-y-3 z-10">
+                    <div class="w-14 h-14 rounded-2xl bg-slate-800 text-slate-300 mx-auto flex items-center justify-center">
                         <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                             <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
                         </svg>
                     </div>
-                    <p class="text-slate-200 text-sm">Tocá <strong>Iniciar cámara</strong> para escanear un código QR en vivo con realidad aumentada o subí una imagen.</p>
-                    <div id="camera-error-box" class="hidden text-left bg-rose-950/90 border border-rose-500/50 text-rose-200 text-xs rounded-xl p-3 space-y-1">
-                        <p class="font-bold text-rose-100" id="camera-error-title">No se pudo iniciar la cámara</p>
-                        <p id="camera-error-detail">Verificá los permisos de cámara del navegador o subí una imagen con el código QR.</p>
-                    </div>
+                    <p class="text-slate-300 text-sm max-w-xs mx-auto">Tocá <strong>Iniciar cámara</strong> para activar la Realidad Aumentada 3D o subí una captura del QR.</p>
                 </div>
             </div>
 
+            <!-- Recuadro de Diagnóstico de Cámara (se muestra solo si el navegador bloquea o falla la cámara) -->
+            <div id="camera-error-box" class="hidden rounded-xl bg-rose-50 border border-rose-200 p-4 text-left space-y-1">
+                <p id="camera-error-title" class="text-sm font-bold text-rose-800">No se pudo iniciar la cámara</p>
+                <p id="camera-error-detail" class="text-xs text-rose-700 leading-relaxed"></p>
+            </div>
+
             <!-- Controles de Cámara y Subida de Archivo -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button id="btn-toggle-camera" type="button"
                     class="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition cursor-pointer">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
                     </svg>
                     <span id="btn-camera-text">Iniciar cámara</span>
@@ -217,7 +234,7 @@
 
                 <label for="qr-file-input"
                     class="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-slate-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                     </svg>
                     <span>Subir imagen</span>
@@ -226,7 +243,7 @@
             </div>
         </section>
 
-        <!-- 2. TARJETA DE RESULTADO PRINCIPAL (Debajo de la cámara) -->
+        <!-- 2. TARJETA DE RESULTADO PRINCIPAL (Debajo del visor) -->
         <section id="result-card" aria-live="polite" class="bg-white rounded-2xl border-2 border-slate-200 shadow-sm overflow-hidden transition-all">
             <div class="bg-slate-900 text-white px-5 py-3 flex items-center justify-between">
                 <span class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
@@ -237,10 +254,12 @@
             </div>
 
             <div class="p-5 sm:p-6">
-                <div id="empty-result-state" class="text-center py-6 space-y-2">
+                <!-- Estado vacío inicial -->
+                <div id="empty-result-state" class="text-center py-5 space-y-2">
                     <p class="text-slate-500 text-sm sm:text-base">Escaneá un código QR con la cámara o probá con un texto de ejemplo para extraer el nombre del comercio.</p>
                 </div>
 
+                <!-- Resultado activo -->
                 <div id="active-result-state" class="hidden space-y-5">
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-emerald-50/80 border border-emerald-200 rounded-2xl p-4 sm:p-5">
                         <div class="space-y-1 min-w-0">
@@ -318,7 +337,7 @@
         <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                    <h2 class="font-display font-bold text-base text-slate-900">Prueba manual / Simulador de texto</h2>
+                    <h2 class="font-display font-bold text-base text-slate-900">Prueba manual / Simulador</h2>
                     <p class="text-xs text-slate-500">Pegá el texto leído de un QR para extraer el comercio sin usar la cámara</p>
                 </div>
                 <button id="btn-load-example" type="button"
@@ -337,7 +356,7 @@
             </div>
         </section>
 
-        <!-- 4. HISTORIAL RECIENTE -->
+        <!-- 4. HISTORIAL RECIENTE (localStorage) -->
         <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
             <div class="flex items-center justify-between">
                 <div>
@@ -361,7 +380,7 @@
     </main>
 
     <footer class="max-w-3xl w-full mx-auto px-4 py-6 text-center text-xs text-slate-400">
-        Procesamiento 100% local en tu navegador · Compatible con estándar EMVCo Merchant Presented Mode.
+        Procesamiento 100% local en tu navegador · Compatible con estándar EMVCo y Realidad Aumentada 3D.
     </footer>
 
     <script>
@@ -371,20 +390,38 @@
         const EXAMPLE_QR_STRING = "00020101021133580014ar.com.okpagos0136a9a43d9c-3eb5-4d4b-9a67-14fd88c8790e5202005802AR5913MUNDO OUTDOOR6012BAHIA BLANCA5302326304861B";
         const STORAGE_KEY = "qr_comercio_history_v1";
 
-        let mediaStream = null;
         let isCameraActive = false;
+        let isFrontCamera = false;
+        let mediaStream = null;
         let animFrameId = null;
         let soundEnabled = true;
+        let currentParsedData = null;
+
         let lastAnnouncedRaw = "";
         let lastSeenTimestamp = 0;
-        let currentParsedData = null;
-        let isFrontCamera = false;
 
-        // Canvas oculto para decodificación rápida con jsQR (máximo 640px para fluidos 30-60 FPS)
+        // Canvas auxiliar fuera de pantalla para decodificar frames de video con jsQR
         const offscreenCanvas = document.createElement("canvas");
         const offscreenCtx = offscreenCanvas.getContext("2d", { willReadFrequently: true });
 
-        // Estado de rastreo e interpolación suave para el cartel AR
+        // Diccionario de Tags estándar EMVCo QR
+        const EMV_TAG_NAMES = {
+            "00": "Formato Payload (Version)",
+            "01": "Tipo de Iniciación (11=Estático, 12=Dinámico)",
+            "26": "Info Cuenta Comercio (Template)",
+            "33": "Info Cuenta Comercio / Red (Template)",
+            "52": "Categoría del Comercio (MCC)",
+            "53": "Moneda (032/32 = ARS)",
+            "54": "Monto de la Transacción",
+            "58": "Código de País",
+            "59": "Nombre del Comercio",
+            "60": "Ciudad del Comercio",
+            "61": "Código Postal",
+            "62": "Datos Adicionales",
+            "63": "CRC (Suma de verificación)"
+        };
+
+        // Estado de rastreo e interpolación suave para el cartel AR 3D
         const arTrackState = {
             visible: false,
             lastSeenAt: 0,
@@ -392,11 +429,247 @@
             anchorY: 0,
             targetAnchorX: 0,
             targetAnchorY: 0,
+            qrWidthPx: 140,
+            targetQrWidthPx: 140,
+            tiltZ: 0,
+            targetTiltZ: 0,
+            tiltY: 0,
+            targetTiltY: 0,
             corners: null,
             merchantName: "",
-            city: ""
+            city: "",
+            lastTextureKey: ""
         };
-// ... existing code ... -->
+
+        // Motor 3D Three.js para cartel flotante sobre el QR
+        const threeAr = {
+            ready: false,
+            scene: null,
+            camera: null,
+            renderer: null,
+            group: null,
+            plaqueMesh: null,
+            borderMesh: null,
+            pointerMesh: null,
+            textureCanvas: null,
+            texture: null
+        };
+
+        /**
+         * Inicializa la escena transparente de Three.js superpuesta al visor de cámara
+         */
+        function initThreeArScene() {
+            const container = document.getElementById("three-ar-container");
+            if (!container || typeof THREE === "undefined") {
+                document.getElementById("ar-floating-badge").classList.remove("hidden");
+                return;
+            }
+
+            try {
+                const width = Math.max(1, container.clientWidth || 640);
+                const height = Math.max(1, container.clientHeight || 480);
+
+                const scene = new THREE.Scene();
+                const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 2000);
+                camera.position.set(0, 0, 600);
+
+                const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+                renderer.setSize(width, height);
+                renderer.setClearColor(0x000000, 0);
+                container.innerHTML = "";
+                container.appendChild(renderer.domElement);
+
+                // Iluminación para dar profundidad 3D al cartel flotante
+                const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
+                scene.add(ambientLight);
+                const dirLight = new THREE.DirectionalLight(0x6ee7b7, 0.7);
+                dirLight.position.set(120, 240, 400);
+                scene.add(dirLight);
+
+                // Textura dinámica en canvas de alta resolución
+                const texCanvas = document.createElement("canvas");
+                texCanvas.width = 1024;
+                texCanvas.height = 320;
+                const texture = new THREE.CanvasTexture(texCanvas);
+                texture.minFilter = THREE.LinearFilter;
+                texture.magFilter = THREE.LinearFilter;
+
+                const group = new THREE.Group();
+                group.visible = false;
+
+                // Placa principal 3D con el nombre del comercio
+                const plaqueGeo = new THREE.PlaneGeometry(240, 75);
+                const plaqueMat = new THREE.MeshStandardMaterial({
+                    map: texture,
+                    transparent: true,
+                    roughness: 0.25,
+                    metalness: 0.1
+                });
+                const plaqueMesh = new THREE.Mesh(plaqueGeo, plaqueMat);
+                plaqueMesh.position.set(0, 56, 12);
+                group.add(plaqueMesh);
+
+                // Marco trasero neón esmeralda para relieve 3D
+                const borderGeo = new THREE.PlaneGeometry(248, 83);
+                const borderMat = new THREE.MeshBasicMaterial({
+                    color: 0x10b981,
+                    transparent: true,
+                    opacity: 0.9
+                });
+                const borderMesh = new THREE.Mesh(borderGeo, borderMat);
+                borderMesh.position.set(0, 56, 8);
+                group.add(borderMesh);
+
+                // Puntero triangular 3D que señala el centro superior del QR
+                const coneGeo = new THREE.ConeGeometry(12, 22, 4);
+                const coneMat = new THREE.MeshStandardMaterial({
+                    color: 0x10b981,
+                    emissive: 0x059669,
+                    emissiveIntensity: 0.5
+                });
+                const pointerMesh = new THREE.Mesh(coneGeo, coneMat);
+                pointerMesh.rotation.z = Math.PI;
+                pointerMesh.position.set(0, 6, 10);
+                group.add(pointerMesh);
+
+                scene.add(group);
+
+                threeAr.ready = true;
+                threeAr.scene = scene;
+                threeAr.camera = camera;
+                threeAr.renderer = renderer;
+                threeAr.group = group;
+                threeAr.plaqueMesh = plaqueMesh;
+                threeAr.borderMesh = borderMesh;
+                threeAr.pointerMesh = pointerMesh;
+                threeAr.textureCanvas = texCanvas;
+                threeAr.texture = texture;
+            } catch (err) {
+                threeAr.ready = false;
+                document.getElementById("ar-floating-badge").classList.remove("hidden");
+            }
+        }
+
+        /**
+         * Dibuja el texto del comercio en la textura 3D de Three.js
+         */
+        function updateThreePlaqueTexture(merchantName, city) {
+            if (!threeAr.ready) return;
+            const key = `${merchantName}|${city}`;
+            if (arTrackState.lastTextureKey === key) return;
+            arTrackState.lastTextureKey = key;
+
+            const canvas = threeAr.textureCanvas;
+            const ctx = canvas.getContext("2d");
+            const w = canvas.width;
+            const h = canvas.height;
+
+            ctx.clearRect(0, 0, w, h);
+
+            // Fondo redondeado oscuro translúcido
+            const pad = 12;
+            const radius = 38;
+            ctx.beginPath();
+            ctx.moveTo(pad + radius, pad);
+            ctx.lineTo(w - pad - radius, pad);
+            ctx.quadraticCurveTo(w - pad, pad, w - pad, pad + radius);
+            ctx.lineTo(w - pad, h - pad - radius);
+            ctx.quadraticCurveTo(w - pad, h - pad, w - pad - radius, h - pad);
+            ctx.lineTo(pad + radius, h - pad);
+            ctx.quadraticCurveTo(pad, h - pad, pad, h - pad - radius);
+            ctx.lineTo(pad, pad + radius);
+            ctx.quadraticCurveTo(pad, pad, pad + radius, pad);
+            ctx.closePath();
+
+            const grad = ctx.createLinearGradient(0, 0, 0, h);
+            grad.addColorStop(0, "rgba(2, 6, 23, 0.96)");
+            grad.addColorStop(1, "rgba(15, 23, 42, 0.94)");
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            ctx.lineWidth = 8;
+            ctx.strokeStyle = "#34d399";
+            ctx.stroke();
+
+            // Subtítulo superior (Ciudad / Tag 60)
+            ctx.fillStyle = "#6ee7b7";
+            ctx.font = "700 32px 'Inter', sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            const subLabel = (city && city !== "No especificada") ? city.toUpperCase() : "COMERCIO DETECTADO";
+            ctx.fillText(subLabel.slice(0, 34), w / 2, 86);
+
+            // Nombre principal del comercio (Tag 59) con ajuste automático de tamaño
+            const title = (merchantName || "QR DETECTADO").toUpperCase();
+            let fontSize = 84;
+            ctx.font = `800 ${fontSize}px 'Plus Jakarta Sans', 'Inter', sans-serif`;
+            while (ctx.measureText(title).width > (w - 96) && fontSize > 38) {
+                fontSize -= 4;
+                ctx.font = `800 ${fontSize}px 'Plus Jakarta Sans', 'Inter', sans-serif`;
+            }
+
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(title, w / 2, 196);
+
+            threeAr.texture.needsUpdate = true;
+        }
+
+        /**
+         * Proyecta y anima el cartel 3D en Three.js sobre las coordenadas del QR
+         */
+        function renderThreeArFrame(viewportWidth, viewportHeight, now) {
+            if (!threeAr.ready) return;
+
+            const container = document.getElementById("three-ar-container");
+            const w = Math.max(1, viewportWidth || container.clientWidth);
+            const h = Math.max(1, viewportHeight || container.clientHeight);
+
+            const rendererSize = threeAr.renderer.getSize(new THREE.Vector2());
+            if (Math.round(rendererSize.x) !== Math.round(w) || Math.round(rendererSize.y) !== Math.round(h)) {
+                threeAr.renderer.setSize(w, h);
+                threeAr.camera.aspect = w / h;
+                threeAr.camera.updateProjectionMatrix();
+            }
+
+            const timeSinceSeen = now - arTrackState.lastSeenAt;
+            if (arTrackState.visible && timeSinceSeen <= 450) {
+                updateThreePlaqueTexture(arTrackState.merchantName, arTrackState.city);
+                threeAr.group.visible = true;
+
+                // Convertir coordenadas de pantalla (0..w, 0..h) al plano Z=0 de la cámara perspectiva
+                const fovRad = (threeAr.camera.fov * Math.PI) / 180;
+                const visibleHeight = 2 * Math.tan(fovRad / 2) * threeAr.camera.position.z;
+                const visibleWidth = visibleHeight * threeAr.camera.aspect;
+
+                const worldX = ((arTrackState.anchorX / w) - 0.5) * visibleWidth;
+                const worldY = (0.5 - (arTrackState.anchorY / h)) * visibleHeight;
+
+                // Flotación suave vertical estilo AR
+                const hoverBob = Math.sin(now * 0.005) * 4;
+                threeAr.group.position.set(worldX, worldY + hoverBob, 0);
+
+                // Escala proporcional al tamaño aparente del QR en pantalla
+                const desiredWorldWidth = Math.max(190, Math.min(340, (arTrackState.qrWidthPx / w) * visibleWidth * 1.45));
+                const scaleFactor = desiredWorldWidth / 240;
+                threeAr.group.scale.set(scaleFactor, scaleFactor, scaleFactor);
+
+                // Inclinación 3D siguiendo la perspectiva y rotación del QR
+                threeAr.group.rotation.z = arTrackState.tiltZ;
+                threeAr.group.rotation.y = arTrackState.tiltY;
+                threeAr.group.rotation.x = -0.12;
+
+                const fadeAlpha = timeSinceSeen > 260 ? Math.max(0, 1 - (timeSinceSeen - 260) / 190) : 1;
+                threeAr.plaqueMesh.material.opacity = fadeAlpha;
+                threeAr.borderMesh.material.opacity = fadeAlpha * 0.9;
+                threeAr.pointerMesh.material.opacity = fadeAlpha;
+            } else {
+                threeAr.group.visible = false;
+            }
+
+            threeAr.renderer.render(threeAr.scene, threeAr.camera);
+        }
+
         function setArHeaderStatus(state, label) {
             const pill = document.getElementById("ar-status-pill");
             const dot = document.getElementById("ar-status-dot");
@@ -564,15 +837,26 @@
                     const minY = Math.min(...mappedCorners.map(c => c.y));
                     const avgX = mappedCorners.reduce((acc, c) => acc + c.x, 0) / mappedCorners.length;
 
-                    const clampedX = Math.max(95, Math.min(rect.width - 95, avgX));
-                    const clampedY = Math.max(78, Math.min(rect.height - 20, minY - 6));
+                    // Calcular ancho del QR, ángulo Z y perspectiva horizontal Y para Three.js
+                    const topEdgeDx = mappedCorners[1].x - mappedCorners[0].x;
+                    const topEdgeDy = mappedCorners[1].y - mappedCorners[0].y;
+                    const topWidth = Math.hypot(topEdgeDx, topEdgeDy) || 120;
+                    const leftHeight = Math.hypot(mappedCorners[3].x - mappedCorners[0].x, mappedCorners[3].y - mappedCorners[0].y) || 120;
+                    const rightHeight = Math.hypot(mappedCorners[2].x - mappedCorners[1].x, mappedCorners[2].y - mappedCorners[1].y) || 120;
+
+                    const clampedX = Math.max(85, Math.min(rect.width - 85, avgX));
+                    const clampedY = Math.max(68, Math.min(rect.height - 20, minY - 4));
 
                     if (!arTrackState.visible) {
                         arTrackState.anchorX = clampedX;
                         arTrackState.anchorY = clampedY;
+                        arTrackState.qrWidthPx = topWidth;
                     }
                     arTrackState.targetAnchorX = clampedX;
                     arTrackState.targetAnchorY = clampedY;
+                    arTrackState.targetQrWidthPx = topWidth;
+                    arTrackState.targetTiltZ = Math.max(-0.45, Math.min(0.45, -Math.atan2(topEdgeDy, topEdgeDx)));
+                    arTrackState.targetTiltY = Math.max(-0.5, Math.min(0.5, ((rightHeight - leftHeight) / Math.max(leftHeight, rightHeight)) * 1.4));
                     arTrackState.corners = mappedCorners;
                     arTrackState.lastSeenAt = now;
                     arTrackState.visible = true;
@@ -591,18 +875,24 @@
                 }
             }
 
+            const rect = viewport.getBoundingClientRect();
             const timeSinceSeen = now - arTrackState.lastSeenAt;
             if (arTrackState.visible && timeSinceSeen <= 450) {
                 const lerpFactor = 0.35;
                 arTrackState.anchorX += (arTrackState.targetAnchorX - arTrackState.anchorX) * lerpFactor;
                 arTrackState.anchorY += (arTrackState.targetAnchorY - arTrackState.anchorY) * lerpFactor;
+                arTrackState.qrWidthPx += (arTrackState.targetQrWidthPx - arTrackState.qrWidthPx) * lerpFactor;
+                arTrackState.tiltZ += (arTrackState.targetTiltZ - arTrackState.tiltZ) * lerpFactor;
+                arTrackState.tiltY += (arTrackState.targetTiltY - arTrackState.tiltY) * lerpFactor;
 
                 const fadeAlpha = timeSinceSeen > 260 ? Math.max(0, 1 - (timeSinceSeen - 260) / 190) : 1;
 
-                badgeName.textContent = arTrackState.merchantName || "QR Detectado";
-                badgeSub.textContent = arTrackState.city || "Comercio Detectado";
-                badge.style.transform = `translate3d(${arTrackState.anchorX.toFixed(1)}px, ${arTrackState.anchorY.toFixed(1)}px, 0)`;
-                badge.style.opacity = String(fadeAlpha);
+                if (!threeAr.ready) {
+                    badgeName.textContent = arTrackState.merchantName || "QR Detectado";
+                    badgeSub.textContent = arTrackState.city || "Comercio Detectado";
+                    badge.style.transform = `translate3d(${arTrackState.anchorX.toFixed(1)}px, ${arTrackState.anchorY.toFixed(1)}px, 0)`;
+                    badge.style.opacity = String(fadeAlpha);
+                }
 
                 renderArCanvasOverlay(overlayCanvas, arTrackState.corners, fadeAlpha);
             } else {
@@ -611,216 +901,289 @@
                 renderArCanvasOverlay(overlayCanvas, null, 0);
             }
 
+            renderThreeArFrame(rect.width, rect.height, now);
             animFrameId = requestAnimationFrame(arTrackingLoop);
+        }
+
+        /**
+         * Detiene el stream de video activo y limpia las capas AR
+         */
+        async function stopCameraScanner() {
+            isCameraActive = false;
+            if (animFrameId) {
+                cancelAnimationFrame(animFrameId);
+                animFrameId = null;
+            }
+
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => {
+                    try { track.stop(); } catch (e) {}
+                });
+                mediaStream = null;
+            }
+
+            const video = document.getElementById("qr-video");
+            video.pause();
+            video.srcObject = null;
+            video.classList.add("hidden");
+
+            arTrackState.visible = false;
+            document.getElementById("ar-floating-badge").style.opacity = "0";
+            renderArCanvasOverlay(document.getElementById("ar-overlay-canvas"), null, 0);
+            if (threeAr.ready && threeAr.group) {
+                threeAr.group.visible = false;
+                threeAr.renderer.render(threeAr.scene, threeAr.camera);
+            }
+
+            document.getElementById("camera-placeholder").classList.remove("hidden");
+            const btnToggle = document.getElementById("btn-toggle-camera");
+            document.getElementById("btn-camera-text").textContent = "Iniciar cámara";
+            btnToggle.classList.remove("bg-rose-600", "hover:bg-rose-700");
+            btnToggle.classList.add("bg-slate-900", "hover:bg-slate-800");
+            setArHeaderStatus("idle", "En espera");
+        }
+
+        /**
+         * Inicia la cámara con cascada compatible con GitHub Pages (Android, iOS Safari y PC)
+         */
+        async function startCameraScanner() {
+            const errorBox = document.getElementById("camera-error-box");
+            const errorTitle = document.getElementById("camera-error-title");
+            const errorDetail = document.getElementById("camera-error-detail");
+            errorBox.classList.add("hidden");
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                errorTitle.textContent = "Navegador o contexto no compatible";
+                errorDetail.textContent = "Tu navegador requiere conexión segura HTTPS (como GitHub Pages) para habilitar la cámara.";
+                errorBox.classList.remove("hidden");
+                showToast("Cámara no disponible en este contexto", true);
+                return;
+            }
+
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
+                mediaStream = null;
+            }
+
+            const select = document.getElementById("camera-select");
+            const selectedDeviceId = (!select.classList.contains("hidden") && select.value) ? select.value : "";
+
+            // Cascada de restricciones para evitar OverconstrainedError en móviles y notebooks
+            const constraintsList = selectedDeviceId
+                ? [{ video: { deviceId: { exact: selectedDeviceId } }, audio: false }, { video: true, audio: false }]
+                : [
+                    { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+                    { video: { facingMode: "environment" }, audio: false },
+                    { video: true, audio: false }
+                ];
+
+            let stream = null;
+            let lastError = null;
+
+            for (const constraints of constraintsList) {
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia(constraints);
+                    if (stream) break;
+                } catch (err) {
+                    lastError = err;
+                    if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
+                        break;
+                    }
+                }
+            }
+
+            if (!stream) {
+                const errName = lastError ? lastError.name : "Error";
+                if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+                    errorTitle.textContent = "Permiso de cámara bloqueado";
+                    errorDetail.textContent = "Habilitá el acceso a la cámara desde el ícono de candado/ajustes junto a la URL en tu navegador y volvé a intentar.";
+                } else if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+                    errorTitle.textContent = "No se encontró ninguna cámara";
+                    errorDetail.textContent = "No se detectó una cámara conectada en este dispositivo.";
+                } else if (errName === "NotReadableError" || errName === "TrackStartError") {
+                    errorTitle.textContent = "Cámara ocupada por otra app";
+                    errorDetail.textContent = "Cerrá otras aplicaciones o pestañas que estén usando la cámara y tocá Iniciar cámara nuevamente.";
+                } else {
+                    errorTitle.textContent = `No se pudo abrir la cámara (${errName})`;
+                    errorDetail.textContent = lastError && lastError.message ? lastError.message : "Intentá abrir el enlace directamente en Chrome o Safari.";
+                }
+                errorBox.classList.remove("hidden");
+                showToast("No se pudo iniciar la cámara", true);
+                return;
+            }
+
+            try {
+                mediaStream = stream;
+                const video = document.getElementById("qr-video");
+                video.setAttribute("playsinline", "true");
+                video.muted = true;
+                video.srcObject = stream;
+                await video.play();
+
+                // Detectar si es cámara frontal para espejar coordenadas
+                const track = stream.getVideoTracks()[0];
+                const settings = track && track.getSettings ? track.getSettings() : {};
+                const label = track ? track.label : "";
+                isFrontCamera = settings.facingMode === "user" || /front|user|frontal/i.test(label);
+                video.style.transform = isFrontCamera ? "scaleX(-1)" : "none";
+
+                if (!threeAr.ready) {
+                    initThreeArScene();
+                }
+
+                document.getElementById("camera-placeholder").classList.add("hidden");
+                video.classList.remove("hidden");
+
+                const btnToggle = document.getElementById("btn-toggle-camera");
+                document.getElementById("btn-camera-text").textContent = "Detener cámara";
+                btnToggle.classList.remove("bg-slate-900", "hover:bg-slate-800");
+                btnToggle.classList.add("bg-rose-600", "hover:bg-rose-700");
+                setArHeaderStatus("active", "Cámara AR Activa");
+
+                isCameraActive = true;
+                await populateCameras();
+
+                if (animFrameId) cancelAnimationFrame(animFrameId);
+                animFrameId = requestAnimationFrame(arTrackingLoop);
+            } catch (playErr) {
+                await stopCameraScanner();
+                errorTitle.textContent = "Error al reproducir el video de la cámara";
+                errorDetail.textContent = playErr && playErr.message ? playErr.message : "No se pudo iniciar la vista previa de video.";
+                errorBox.classList.remove("hidden");
+            }
         }
 
         /**
          * Enumera cámaras disponibles una vez otorgados los permisos
          */
         async function populateCameras() {
+            const select = document.getElementById("camera-select");
+            if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
             try {
-                if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
                 const devices = await navigator.mediaDevices.enumerateDevices();
                 const videoDevices = devices.filter(d => d.kind === "videoinput");
-                const select = document.getElementById("camera-select");
-
                 if (videoDevices.length > 0) {
-                    const prevVal = select.value;
+                    const currentVal = select.value;
                     select.innerHTML = "";
-                    videoDevices.forEach((cam, idx) => {
-                        const opt = document.createElement("option");
-                        opt.value = cam.deviceId;
-                        opt.textContent = cam.label || `Cámara ${idx + 1}`;
-                        select.appendChild(opt);
+                    videoDevices.forEach((device, idx) => {
+                        const option = document.createElement("option");
+                        option.value = device.deviceId;
+                        option.text = device.label || `Cámara ${idx + 1}`;
+                        select.appendChild(option);
                     });
 
-                    if (prevVal && videoDevices.some(d => d.deviceId === prevVal)) {
-                        select.value = prevVal;
+                    if (currentVal && videoDevices.some(d => d.deviceId === currentVal)) {
+                        select.value = currentVal;
                     } else {
                         const backCam = videoDevices.find(d => /back|rear|trasera|environment/i.test(d.label));
                         if (backCam) select.value = backCam.deviceId;
                     }
-
-                    if (videoDevices.length > 1) {
-                        select.classList.remove("hidden");
-                    }
+                    select.classList.remove("hidden");
                 }
-            } catch (err) {
-                // Ignorar si el navegador restringe etiquetas de dispositivos
+            } catch (e) {
+                // Ignorar si no hay permisos de enumeración aún
             }
         }
-// ... existing code ... -->
+
         /**
-         * Decodifica un archivo de imagen subido con jsQR
+         * Escanea un código QR desde un archivo de imagen subido
          */
         function scanImageFile(file) {
             if (!file) return;
             const reader = new FileReader();
-            reader.onload = function (event) {
+            reader.onload = (ev) => {
                 const img = new Image();
-                img.onload = function () {
-                    const detection = detectQrWithJsQr(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+                img.onload = () => {
+                    const detection = detectQrWithJsQr(img, img.naturalWidth, img.naturalHeight);
                     if (detection && detection.rawValue) {
-                        handleQrDetected(detection.rawValue, "Imagen subida", true);
+                        handleQrDetected(detection.rawValue, "Imagen", true);
                     } else {
-                        showToast("No se encontró ningún código QR válido en la imagen");
+                        showToast("No se encontró un código QR válido en la imagen", true);
                     }
                 };
-                img.onerror = function () {
-                    showToast("No se pudo cargar el archivo de imagen");
-                };
-                img.src = event.target.result;
+                img.onerror = () => showToast("No se pudo leer el archivo de imagen", true);
+                img.src = ev.target.result;
             };
             reader.readAsDataURL(file);
         }
 
         /**
-         * Diccionario de etiquetas estándar EMVCo MPM
+         * Parser TLV (Tag - Length - Value) estricto según estándar EMVCo
          */
-        const EMV_TAG_NAMES = {
-            "00": "Formato Payload (Version)",
-            "01": "Método de Iniciación",
-            "26": "Cuenta Comercio (MAI 26)",
-            "27": "Cuenta Comercio (MAI 27)",
-            "33": "Red / Proveedor Pagos (MAI 33)",
-            "52": "Categoría Comercio (MCC)",
-            "53": "Moneda (ISO 4217)",
-            "54": "Monto de Transacción",
-            "58": "Código de País",
-            "59": "Nombre del Comercio",
-            "60": "Ciudad del Comercio",
-            "61": "Código Postal",
-            "62": "Datos Adicionales",
-            "63": "Suma de Verificación (CRC)"
-        };
+        function parseEmvTlv(rawString) {
+            const cleanStr = (rawString || "").trim();
+            const tags = [];
+            let i = 0;
 
-        /**
-         * Parser TLV recursivo para cadenas EMVCo
-         */
-        function parseEmvTlv(raw) {
-            const entries = [];
-            let idx = 0;
-
-            while (idx + 4 <= raw.length) {
-                const tag = raw.slice(idx, idx + 2);
-                const lenStr = raw.slice(idx + 2, idx + 4);
+            while (i + 4 <= cleanStr.length) {
+                const tag = cleanStr.slice(i, i + 2);
+                const lenStr = cleanStr.slice(i + 2, i + 4);
                 const len = parseInt(lenStr, 10);
 
-                if (isNaN(len) || len < 0 || idx + 4 + len > raw.length) {
+                if (isNaN(len) || len < 0 || (i + 4 + len) > cleanStr.length) {
                     break;
                 }
 
-                const value = raw.slice(idx + 4, idx + 4 + len);
-                entries.push({
+                const val = cleanStr.slice(i + 4, i + 4 + len);
+                tags.push({
                     tag,
-                    name: EMV_TAG_NAMES[tag] || `Etiqueta ${tag}`,
                     length: len,
-                    value
+                    value: val,
+                    description: EMV_TAG_NAMES[tag] || (parseInt(tag, 10) >= 2 && parseInt(tag, 10) <= 51 ? "Identificador de Red / Pago" : "Campo EMVCo")
                 });
-                idx += 4 + len;
+
+                i += 4 + len;
             }
-            return entries;
+
+            return tags;
         }
 
         /**
-         * Extrae información estructurada del comercio desde la cadena QR
+         * Extrae la información relevante de comercio desde los tags TLV decodificados
          */
-        function extractMerchantInfo(rawText) {
-            const clean = (rawText || "").trim();
-            const tlvEntries = parseEmvTlv(clean);
+        function extractMerchantInfo(rawString) {
+            const tags = parseEmvTlv(rawString);
             const tagMap = {};
-            tlvEntries.forEach(item => {
+            tags.forEach(item => {
                 tagMap[item.tag] = item.value;
             });
 
-            // Tag 59: Nombre del comercio
-            let merchantName = tagMap["59"] ? tagMap["59"].trim() : "";
-            if (!merchantName) {
-                const fallbackMatch = clean.match(/59(\d{2})/);
-                if (fallbackMatch) {
-                    const mLen = parseInt(fallbackMatch[1], 10);
-                    const startVal = fallbackMatch.index + 4;
-                    merchantName = clean.slice(startVal, startVal + mLen).trim();
+            const merchantName = tagMap["59"] ? tagMap["59"].trim() : null;
+            const merchantCity = tagMap["60"] ? tagMap["60"].trim() : "No especificada";
+
+            const country = tagMap["58"] || "—";
+            const currencyCode = tagMap["53"];
+            const currencyLabel = (currencyCode === "032" || currencyCode === "32") ? "ARS ($)" : (currencyCode || "—");
+
+            let provider = "No especificado";
+            for (const item of tags) {
+                const tagNum = parseInt(item.tag, 10);
+                if (tagNum >= 26 && tagNum <= 51) {
+                    const subTags = parseEmvTlv(item.value);
+                    const sub00 = subTags.find(st => st.tag === "00");
+                    if (sub00 && sub00.value) {
+                        provider = sub00.value;
+                        break;
+                    }
                 }
             }
 
-            // Tag 60: Ciudad
-            const merchantCity = tagMap["60"] ? tagMap["60"].trim() : "No especificada";
-
-            // Tag 33 / 26 / 27: Sub-TLV para proveedor (sub-tag 00)
-            let provider = "Estándar EMVCo";
-            const maiRaw = tagMap["33"] || tagMap["26"] || tagMap["27"] || "";
-            if (maiRaw) {
-                const subEntries = parseEmvTlv(maiRaw);
-                const gui = subEntries.find(s => s.tag === "00");
-                provider = gui ? gui.value : maiRaw.slice(0, 28);
-            }
-
-            // Tag 58 (País) y Tag 53 (Moneda)
-            const country = tagMap["58"] || "—";
-            const currencyCode = tagMap["53"] || "";
-            const currencyLabel = (currencyCode === "032" || currencyCode === "32") ? "ARS ($)" : (currencyCode || "—");
-
             return {
-                raw: clean,
-                isValidEmv: tlvEntries.length > 0 && Boolean(merchantName),
-                merchantName: merchantName || clean.slice(0, 42) || "Desconocido",
+                isValidEmv: tags.length >= 3 && Boolean(merchantName),
+                merchantName: merchantName || "Comercio no encontrado (Sin Tag 59)",
+                hasTag59: Boolean(merchantName),
                 merchantCity,
                 provider,
                 countryAndCurrency: `${country} / ${currencyLabel}`,
-                tlvEntries
+                raw: rawString.trim(),
+                tags
             };
         }
 
         /**
-         * Notificación toast general inferior
+         * Feedback sonoro suave con Web Audio API
          */
-        let generalToastTimer = null;
-        function showToast(message) {
-            const container = document.getElementById("toast-container");
-            const textEl = document.getElementById("toast-text");
-            textEl.textContent = message;
-
-            container.classList.remove("opacity-0", "translate-y-4");
-            container.classList.add("opacity-100", "translate-y-0");
-
-            if (generalToastTimer) clearTimeout(generalToastTimer);
-            generalToastTimer = setTimeout(() => {
-                container.classList.remove("opacity-100", "translate-y-0");
-                container.classList.add("opacity-0", "translate-y-4");
-            }, 2600);
-        }
-
-        /**
-         * Toast destacado de 3 segundos con el NOMBRE del comercio escaneado
-         */
-        let merchantToastTimer = null;
-        function showMerchantToast(merchantName) {
-            const toast = document.getElementById("merchant-toast");
-            const nameEl = document.getElementById("merchant-toast-name");
-            const barEl = document.getElementById("merchant-toast-bar");
-
-            nameEl.textContent = merchantName;
-
-            // Reiniciar animación de la barra de progreso de 3 segundos
-            barEl.classList.remove("animate-toast-progress");
-            void barEl.offsetWidth;
-            barEl.classList.add("animate-toast-progress");
-
-            toast.classList.remove("opacity-0", "-translate-y-4", "scale-95");
-            toast.classList.add("opacity-100", "translate-y-0", "scale-100");
-
-            if (merchantToastTimer) clearTimeout(merchantToastTimer);
-            merchantToastTimer = setTimeout(() => {
-                toast.classList.remove("opacity-100", "translate-y-0", "scale-100");
-                toast.classList.add("opacity-0", "-translate-y-4", "scale-95");
-            }, 3000);
-        }
-
-        /**
-         * Emite un breve tono de confirmación usando Web Audio API
-         */
-        function playBeepSound() {
+        function playBeep() {
             if (!soundEnabled) return;
             try {
                 const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -828,129 +1191,137 @@
                 const ctx = new AudioCtx();
                 const osc = ctx.createOscillator();
                 const gain = ctx.createGain();
+
                 osc.type = "sine";
                 osc.frequency.setValueAtTime(880, ctx.currentTime);
-                osc.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + 0.09);
-                gain.gain.setValueAtTime(0.08, ctx.currentTime);
-                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+                osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.08);
+
+                gain.gain.setValueAtTime(0.12, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
+
                 osc.connect(gain);
                 gain.connect(ctx.destination);
+
                 osc.start();
-                osc.stop(ctx.currentTime + 0.15);
-            } catch (e) {}
+                osc.stop(ctx.currentTime + 0.17);
+            } catch (e) {
+                // Ignorar bloqueo de autoplay de audio
+            }
         }
 
         /**
-         * Copia texto al portapapeles de forma compatible con iframes y navegadores modernos
+         * Notificación visual tipo Toast (nunca alert())
          */
-        function copyTextToClipboard(text, successMsg) {
+        let toastTimeout = null;
+        function showToast(message, isError = false) {
+            const container = document.getElementById("toast-container");
+            const box = document.getElementById("toast-box");
+            const text = document.getElementById("toast-text");
+
+            text.textContent = message;
+            box.className = isError
+                ? "bg-rose-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 border border-rose-700"
+                : "bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 border border-slate-700";
+
+            container.classList.remove("opacity-0", "translate-y-4");
+            container.classList.add("opacity-100", "translate-y-0");
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                container.classList.remove("opacity-100", "translate-y-0");
+                container.classList.add("opacity-0", "translate-y-4");
+            }, 2600);
+        }
+
+        /**
+         * Muestra el Toast destacado durante 3 segundos con el NOMBRE del comercio
+         */
+        let merchantToastTimeout = null;
+        function showMerchantToast(merchantName) {
+            const toast = document.getElementById("merchant-toast");
+            const nameEl = document.getElementById("merchant-toast-name");
+            const barEl = document.getElementById("merchant-toast-bar");
+
+            nameEl.textContent = merchantName;
+
+            barEl.classList.remove("animate-toast-progress");
+            void barEl.offsetWidth;
+            barEl.classList.add("animate-toast-progress");
+
+            toast.classList.remove("opacity-0", "-translate-y-4", "scale-95");
+            toast.classList.add("opacity-100", "translate-y-0", "scale-100");
+
+            clearTimeout(merchantToastTimeout);
+            merchantToastTimeout = setTimeout(() => {
+                toast.classList.remove("opacity-100", "translate-y-0", "scale-100");
+                toast.classList.add("opacity-0", "-translate-y-4", "scale-95");
+            }, 3000);
+        }
+
+        /**
+         * Copiar texto al portapapeles compatible con iFrames y móviles
+         */
+        function copyToClipboard(text, successMsg = "Copiado al portapapeles") {
             if (!text) return;
-            const textarea = document.createElement("textarea");
-            textarea.value = text;
-            textarea.style.position = "fixed";
-            textarea.style.opacity = "0";
-            document.body.appendChild(textarea);
-            textarea.select();
+            const textArea = document.createElement("textarea");
+            textArea.value = text;
+            textArea.style.position = "fixed";
+            textArea.style.left = "-9999px";
+            document.body.appendChild(textArea);
+            textArea.select();
             try {
                 document.execCommand("copy");
-                showToast(successMsg || "Copiado al portapapeles");
+                showToast(successMsg);
             } catch (err) {
-                showToast("No se pudo copiar el texto");
+                showToast("No se pudo copiar el texto", true);
             }
-            document.body.removeChild(textarea);
+            document.body.removeChild(textArea);
         }
 
         /**
-         * Guarda y renderiza el historial local en localStorage
+         * Procesa y renderiza el resultado extraído en la tarjeta principal
          */
-        function getHistory() {
-            try {
-                return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-            } catch (e) {
-                return [];
-            }
-        }
-
-        function saveToHistory(parsed, sourceLabel) {
-            try {
-                const list = getHistory();
-                const filtered = list.filter(item => item.raw !== parsed.raw);
-                filtered.unshift({
-                    merchantName: parsed.merchantName,
-                    merchantCity: parsed.merchantCity,
-                    raw: parsed.raw,
-                    source: sourceLabel,
-                    time: new Date().toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })
-                });
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered.slice(0, 10)));
-                renderHistory();
-            } catch (e) {}
-        }
-
-        function renderHistory() {
-            const list = getHistory();
-            const ul = document.getElementById("history-list");
-            const empty = document.getElementById("history-empty");
-            const clearBtn = document.getElementById("btn-clear-history");
-
-            ul.innerHTML = "";
-            if (list.length === 0) {
-                empty.classList.remove("hidden");
-                clearBtn.classList.add("hidden");
-                return;
-            }
-
-            empty.classList.add("hidden");
-            clearBtn.classList.remove("hidden");
-
-            list.forEach(item => {
-                const li = document.createElement("li");
-                li.className = "py-3 flex items-center justify-between gap-3 hover:bg-slate-50 px-2 rounded-xl transition cursor-pointer";
-                li.innerHTML = `
-                    <div class="min-w-0">
-                        <p class="font-display font-bold text-sm text-slate-900 truncate">${escapeHtml(item.merchantName)}</p>
-                        <p class="text-xs text-slate-500 truncate">${escapeHtml(item.merchantCity)} · ${escapeHtml(item.source)} · ${escapeHtml(item.time)}</p>
-                    </div>
-                    <span class="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg shrink-0">Ver</span>
-                `;
-                li.addEventListener("click", () => {
-                    handleQrDetected(item.raw, "Historial", false);
-                });
-                ul.appendChild(li);
-            });
-        }
-
-        function escapeHtml(str) {
-            return String(str || "")
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, "&quot;");
-        }
-
-        /**
-         * Procesa un QR detectado, actualiza la interfaz y dispara el toast de 3 segundos
-         */
-        function handleQrDetected(rawText, sourceLabel = "Escáner", notify = true) {
+        function handleQrDetected(rawText, source = "Cámara", showBannerToast = true) {
             const trimmed = (rawText || "").trim();
-            if (!trimmed) return null;
+            if (!trimmed) {
+                showToast("El texto del QR está vacío", true);
+                return null;
+            }
 
             const parsed = extractMerchantInfo(trimmed);
             currentParsedData = parsed;
 
-            const card = document.getElementById("result-card");
+            playBeep();
+
+            if (showBannerToast) {
+                showMerchantToast(parsed.merchantName);
+            }
+
+            document.getElementById("empty-result-state").classList.add("hidden");
+            document.getElementById("active-result-state").classList.remove("hidden");
+
+            const resultCard = document.getElementById("result-card");
+            resultCard.classList.remove("animate-detected");
+            void resultCard.offsetWidth;
+            resultCard.classList.add("animate-detected");
+
             const statusDot = document.getElementById("status-dot");
             const statusBadge = document.getElementById("status-badge");
-            const timestampEl = document.getElementById("result-timestamp");
-            const emptyState = document.getElementById("empty-result-state");
-            const activeState = document.getElementById("active-result-state");
 
-            statusDot.className = "w-2 h-2 rounded-full bg-emerald-400";
-            statusBadge.textContent = `Lectura exitosa (${sourceLabel})`;
-            timestampEl.textContent = new Date().toLocaleTimeString("es-AR");
+            if (parsed.hasTag59) {
+                resultCard.classList.remove("border-slate-200", "border-amber-400");
+                resultCard.classList.add("border-emerald-500");
+                statusDot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400";
+                statusBadge.textContent = `QR Detectado (${source})`;
+            } else {
+                resultCard.classList.remove("border-slate-200", "border-emerald-500");
+                resultCard.classList.add("border-amber-400");
+                statusDot.className = "w-2.5 h-2.5 rounded-full bg-amber-400";
+                statusBadge.textContent = "QR Leído - Formato no estándar";
+            }
 
-            emptyState.classList.add("hidden");
-            activeState.classList.remove("hidden");
+            const timeStr = new Date().toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+            document.getElementById("result-timestamp").textContent = timeStr;
 
             document.getElementById("merchant-name-output").textContent = parsed.merchantName;
             document.getElementById("merchant-city-output").textContent = parsed.merchantCity;
@@ -958,48 +1329,127 @@
             document.getElementById("merchant-country-output").textContent = parsed.countryAndCurrency;
             document.getElementById("raw-text-output").textContent = parsed.raw;
 
-            // Poblar tabla TLV
             const tbody = document.getElementById("tlv-table-body");
             tbody.innerHTML = "";
-            if (parsed.tlvEntries.length > 0) {
-                parsed.tlvEntries.forEach(entry => {
+            if (parsed.tags.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" class="py-3 px-3 text-slate-500 font-sans">No se detectaron etiquetas TLV EMVCo válidas en esta cadena.</td></tr>`;
+            } else {
+                parsed.tags.forEach(t => {
+                    const isHighlight = t.tag === "59" || t.tag === "60";
                     const tr = document.createElement("tr");
-                    const isMerchantTag = entry.tag === "59";
-                    tr.className = isMerchantTag ? "bg-emerald-50/70 font-semibold text-emerald-950" : "text-slate-700";
+                    tr.className = isHighlight ? "bg-emerald-50/70 font-semibold text-slate-900" : "text-slate-700";
                     tr.innerHTML = `
-                        <td class="py-2 px-3">${escapeHtml(entry.tag)}</td>
-                        <td class="py-2 px-3 font-sans">${escapeHtml(entry.name)}</td>
-                        <td class="py-2 px-3">${String(entry.length).padStart(2, "0")}</td>
-                        <td class="py-2 px-3 break-all">${escapeHtml(entry.value)}</td>
+                        <td class="py-2 px-3 font-bold text-emerald-700">${t.tag}</td>
+                        <td class="py-2 px-3 font-sans">${t.description}</td>
+                        <td class="py-2 px-3 text-slate-500">${String(t.length).padStart(2, "0")}</td>
+                        <td class="py-2 px-3 break-all">${escapeHtml(t.value)}</td>
                     `;
                     tbody.appendChild(tr);
                 });
-            } else {
-                const tr = document.createElement("tr");
-                tr.innerHTML = `<td colspan="4" class="py-3 px-3 text-center text-slate-400 font-sans">El contenido no sigue el formato EMVCo TLV estándar.</td>`;
-                tbody.appendChild(tr);
             }
 
-            card.classList.remove("animate-detected");
-            void card.offsetWidth;
-            card.classList.add("animate-detected");
-
-            if (notify) {
-                playBeepSound();
-                showMerchantToast(parsed.merchantName);
-                saveToHistory(parsed, sourceLabel);
+            if (parsed.hasTag59) {
+                saveToHistory({
+                    merchantName: parsed.merchantName,
+                    city: parsed.merchantCity,
+                    provider: parsed.provider,
+                    raw: parsed.raw,
+                    timestamp: new Date().toISOString()
+                });
             }
 
             return parsed;
         }
 
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
         /**
-         * Inicialización de eventos de la interfaz
+         * Gestión del Historial en localStorage
+         */
+        function getHistory() {
+            try {
+                return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+            } catch {
+                return [];
+            }
+        }
+
+        function saveToHistory(entry) {
+            let history = getHistory();
+            if (history.length > 0 && history[0].raw === entry.raw) {
+                history[0].timestamp = entry.timestamp;
+            } else {
+                history.unshift(entry);
+            }
+            history = history.slice(0, 15);
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+            } catch (e) {}
+            renderHistory();
+        }
+
+        function renderHistory() {
+            const history = getHistory();
+            const listEl = document.getElementById("history-list");
+            const emptyEl = document.getElementById("history-empty");
+            const clearBtn = document.getElementById("btn-clear-history");
+
+            listEl.innerHTML = "";
+
+            if (history.length === 0) {
+                emptyEl.classList.remove("hidden");
+                clearBtn.classList.add("hidden");
+                return;
+            }
+
+            emptyEl.classList.add("hidden");
+            clearBtn.classList.remove("hidden");
+
+            history.forEach((item) => {
+                const dateObj = new Date(item.timestamp);
+                const formattedDate = dateObj.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" }) + " " +
+                    dateObj.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+
+                const li = document.createElement("li");
+                li.className = "py-3 flex items-center justify-between gap-3";
+                li.innerHTML = `
+                    <div class="min-w-0 flex-1 cursor-pointer group" data-action="inspect">
+                        <p class="font-bold text-sm sm:text-base text-slate-900 group-hover:text-emerald-700 transition truncate">${escapeHtml(item.merchantName)}</p>
+                        <p class="text-xs text-slate-500 truncate">${escapeHtml(item.city)} · ${formattedDate}</p>
+                    </div>
+                    <button type="button" data-action="copy"
+                        class="shrink-0 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-800 text-xs font-semibold transition cursor-pointer">
+                        Copiar
+                    </button>
+                `;
+
+                li.querySelector('[data-action="inspect"]').addEventListener("click", () => {
+                    handleQrDetected(item.raw, "Historial", true);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                });
+
+                li.querySelector('[data-action="copy"]').addEventListener("click", () => {
+                    copyToClipboard(item.merchantName, `Copiado: ${item.merchantName}`);
+                });
+
+                listEl.appendChild(li);
+            });
+        }
+
+        /**
+         * Inicialización de Eventos al cargar el DOM
          */
         document.addEventListener("DOMContentLoaded", () => {
             renderHistory();
+            initThreeArScene();
 
-            // Botón Iniciar / Detener cámara real
+            // Botón Iniciar / Detener cámara
             document.getElementById("btn-toggle-camera").addEventListener("click", async () => {
                 if (isCameraActive) {
                     await stopCameraScanner();
@@ -1011,60 +1461,38 @@
             // Cambio de cámara en el selector
             document.getElementById("camera-select").addEventListener("change", async () => {
                 if (isCameraActive) {
+                    await stopCameraScanner();
                     await startCameraScanner();
                 }
             });
 
             // Escaneo desde archivo de imagen
             document.getElementById("qr-file-input").addEventListener("change", (e) => {
-                const file = e.target.files && e.target.files[0];
+                const file = e.target.files[0];
                 if (file) {
                     scanImageFile(file);
-                    e.target.value = "";
                 }
+                e.target.value = "";
             });
 
-            // Botón de sonido ON/OFF
-            document.getElementById("btn-sound-toggle").addEventListener("click", () => {
-                soundEnabled = !soundEnabled;
-                const label = document.getElementById("sound-label");
-                const icon = document.getElementById("sound-icon");
-                label.textContent = soundEnabled ? "Sonido: ON" : "Sonido: OFF";
-                icon.className = soundEnabled ? "text-emerald-600" : "text-slate-400";
-                showToast(soundEnabled ? "Sonido activado" : "Sonido silenciado");
-            });
-
-            // Copiar nombre del comercio
-            document.getElementById("btn-copy-name").addEventListener("click", () => {
-                if (currentParsedData && currentParsedData.merchantName) {
-                    copyTextToClipboard(currentParsedData.merchantName, `Copiado: ${currentParsedData.merchantName}`);
-                }
-            });
-
-            // Copiar cadena cruda
-            document.getElementById("btn-copy-raw").addEventListener("click", () => {
-                if (currentParsedData && currentParsedData.raw) {
-                    copyTextToClipboard(currentParsedData.raw, "Texto crudo copiado");
-                }
-            });
-
-            // Cargar ejemplo y ejecutar extracción
+            // Botón "Probar con ejemplo"
             document.getElementById("btn-load-example").addEventListener("click", () => {
                 const input = document.getElementById("manual-qr-input");
                 input.value = EXAMPLE_QR_STRING;
                 handleQrDetected(EXAMPLE_QR_STRING, "Ejemplo", true);
             });
 
-            // Procesar entrada manual
+            // Botón "Extraer datos" manual
             document.getElementById("btn-parse-manual").addEventListener("click", () => {
-                const val = document.getElementById("manual-qr-input").value.trim();
-                if (!val) {
-                    showToast("Ingresá o pegá primero el texto del QR");
+                const val = document.getElementById("manual-qr-input").value;
+                if (!val.trim()) {
+                    showToast("Pegá primero el texto de un código QR", true);
                     return;
                 }
                 handleQrDetected(val, "Manual", true);
             });
 
+            // Enter en el input manual
             document.getElementById("manual-qr-input").addEventListener("keydown", (e) => {
                 if (e.key === "Enter") {
                     e.preventDefault();
@@ -1072,11 +1500,35 @@
                 }
             });
 
+            // Copiar nombre del comercio
+            document.getElementById("btn-copy-name").addEventListener("click", () => {
+                if (currentParsedData && currentParsedData.hasTag59) {
+                    copyToClipboard(currentParsedData.merchantName, `Copiado: ${currentParsedData.merchantName}`);
+                }
+            });
+
+            // Copiar cadena cruda
+            document.getElementById("btn-copy-raw").addEventListener("click", () => {
+                if (currentParsedData && currentParsedData.raw) {
+                    copyToClipboard(currentParsedData.raw, "Texto crudo copiado");
+                }
+            });
+
+            // Toggle de sonido
+            document.getElementById("btn-sound-toggle").addEventListener("click", () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById("sound-label").textContent = soundEnabled ? "Sonido: ON" : "Sonido: OFF";
+                document.getElementById("sound-icon").innerHTML = soundEnabled
+                    ? `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-emerald-600" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9.383 3.076A1 1 0 0110 4v12a1 1 0 01-1.707.707L4.586 13H2a1 1 0 01-1-1V8a1 1 0 011-1h2.586l3.707-3.707a1 1 0 011.09-.217zM14.657 2.929a1 1 0 011.414 0A9.972 9.972 0 0119 10a9.972 9.972 0 01-2.929 7.071 1 1 0 01-1.414-1.414A7.971 7.971 0 0017 10c0-2.21-.894-4.208-2.343-5.657a1 1 0 010-1.414zm-2.829 2.828a1 1 0 011.415 0A5.983 5.983 0 0115 10a5.984 5.984 0 01-1.757 4.243 1 1 0 01-1.415-1.415A3.984 3.984 0 0013 10a3.983 3.983 0 00-1.172-2.828 1 1 0 010-1.415z" clip-rule="evenodd" /></svg>`
+                    : `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9.383 3.076A1 1 0 0110 4v12a1 1 0 01-1.707.707L4.586 13H2a1 1 0 01-1-1V8a1 1 0 011-1h2.586l3.707-3.707a1 1 0 011.09-.217zM12.293 7.293a1 1 0 011.414 0L15 8.586l1.293-1.293a1 1 0 111.414 1.414L16.414 10l1.293 1.293a1 1 0 01-1.414 1.414L15 11.414l-1.293 1.293a1 1 0 01-1.414-1.414L13.586 10l-1.293-1.293a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>`;
+                showToast(soundEnabled ? "Sonido activado" : "Sonido silenciado");
+            });
+
             // Limpiar historial
             document.getElementById("btn-clear-history").addEventListener("click", () => {
                 localStorage.removeItem(STORAGE_KEY);
                 renderHistory();
-                showToast("Historial eliminado");
+                showToast("Historial borrado");
             });
         });
     </script>
