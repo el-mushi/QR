@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lector QR Comercio - Extractor EMVCo</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Librería html5-qrcode vía CDN -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <!-- Google Fonts: Plus Jakarta Sans & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Ajustes personalizados para el contenedor de video de html5-qrcode */
+        #qr-reader {
+            border: none !important;
+            border-radius: 1rem;
+            overflow: hidden;
+            background: #0f172a;
+        }
+        #qr-reader video {
+            object-fit: cover !important;
+            border-radius: 1rem;
+            width: 100% !important;
+        }
+        #qr-reader__scan_region {
+            min-height: 260px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #qr-reader__dashboard {
+            display: none !important; /* Usamos nuestros propios controles limpios */
+        }
+        /* Animación sutil para el resultado recién escaneado */
+        @keyframes highlightPulse {
+            0% { transform: scale(0.98); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5); }
+            50% { transform: scale(1.01); box-shadow: 0 0 0 12px rgba(16, 185, 129, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+        .animate-detected {
+            animation: highlightPulse 0.5s ease-out;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col antialiased selection:bg-emerald-200 selection:text-emerald-950">
+
+    <!-- Barra Superior -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+        <div class="max-w-3xl mx-auto px-4 py-3.5 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+                    <!-- Icono QR SVG -->
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="font-display font-bold text-lg sm:text-xl text-slate-900 leading-tight">Lector QR Comercio</h1>
+                    <p class="text-xs text-slate-500 font-medium">Extractor EMVCo / Transferencias 3.0</p>
+                </div>
+            </div>
+
+            <!-- Toggle de Sonido -->
+            <button id="btn-sound-toggle" type="button" title="Activar o desactivar sonido al escanear"
+                class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition cursor-pointer">
+                <span id="sound-icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-emerald-600" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M9.383 3.076A1 1 0 0110 4v12a1 1 0 01-1.707.707L4.586 13H2a1 1 0 01-1-1V8a1 1 0 011-1h2.586l3.707-3.707a1 1 0 011.09-.217zM14.657 2.929a1 1 0 011.414 0A9.972 9.972 0 0119 10a9.972 9.972 0 01-2.929 7.071 1 1 0 01-1.414-1.414A7.971 7.971 0 0017 10c0-2.21-.894-4.208-2.343-5.657a1 1 0 010-1.414zm-2.829 2.828a1 1 0 011.415 0A5.983 5.983 0 0115 10a5.984 5.984 0 01-1.757 4.243 1 1 0 01-1.415-1.415A3.984 3.984 0 0013 10a3.983 3.983 0 00-1.172-2.828 1 1 0 010-1.415z" clip-rule="evenodd" />
+                    </svg>
+                </span>
+                <span id="sound-label" class="hidden sm:inline">Sonido: ON</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Notificación Toast (Reemplaza cualquier alert) -->
+    <div id="toast-container" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-300 opacity-0 translate-y-4">
+        <div id="toast-box" class="bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 border border-slate-700">
+            <span id="toast-text">Mensaje</span>
+        </div>
+    </div>
+
+    <!-- Contenido Principal -->
+    <main class="flex-1 max-w-3xl w-full mx-auto px-4 py-6 space-y-6">
+
+        <!-- 1. TARJETA DE RESULTADO PRINCIPAL (Destacada) -->
+        <section id="result-card" aria-live="polite" class="bg-white rounded-2xl border-2 border-slate-200 shadow-sm overflow-hidden transition-all">
+            <div class="bg-slate-900 text-white px-5 py-3 flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                    <span id="status-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                    <span id="status-badge">Esperando lectura de QR</span>
+                </span>
+                <span id="result-timestamp" class="text-xs text-slate-400 font-mono"></span>
+            </div>
+
+            <div class="p-5 sm:p-6">
+                <!-- Estado vacío inicial -->
+                <div id="empty-result-state" class="text-center py-6 space-y-2">
+                    <p class="text-slate-500 text-sm sm:text-base">Escaneá un código QR con la cámara o probá con un texto de ejemplo para extraer el nombre del comercio.</p>
+                </div>
+
+                <!-- Resultado activo -->
+                <div id="active-result-state" class="hidden space-y-5">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-emerald-50/80 border border-emerald-200 rounded-2xl p-4 sm:p-5">
+                        <div class="space-y-1 min-w-0">
+                            <span class="text-xs font-bold uppercase tracking-wider text-emerald-700">Nombre del Comercio (Tag 59)</span>
+                            <h2 id="merchant-name-output" class="font-display font-extrabold text-2xl sm:text-4xl text-slate-950 break-words tracking-tight">
+                                —
+                            </h2>
+                        </div>
+                        <button id="btn-copy-name" type="button"
+                            class="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-sm shadow-sm transition cursor-pointer">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                            </svg>
+                            <span>Copiar nombre</span>
+                        </button>
+                    </div>
+
+                    <!-- Datos Secundarios Extraídos -->
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5">
+                            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Ciudad (Tag 60)</span>
+                            <span id="merchant-city-output" class="font-semibold text-slate-800 text-sm sm:text-base mt-0.5 block truncate">—</span>
+                        </div>
+                        <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5">
+                            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Proveedor / Red</span>
+                            <span id="merchant-provider-output" class="font-semibold text-slate-800 text-sm sm:text-base mt-0.5 block truncate">—</span>
+                        </div>
+                        <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5">
+                            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">País / Moneda</span>
+                            <span id="merchant-country-output" class="font-semibold text-slate-800 text-sm sm:text-base mt-0.5 block truncate">—</span>
+                        </div>
+                    </div>
+
+                    <!-- Desplegable con Texto Crudo y Tabla TLV -->
+                    <details class="group border border-slate-200 rounded-xl bg-slate-50/50">
+                        <summary class="flex items-center justify-between px-4 py-3 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer select-none hover:bg-slate-100/70 rounded-xl transition">
+                            <span>Ver texto crudo completo y etiquetas TLV decodificadas</span>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-500 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                            </svg>
+                        </summary>
+                        <div class="p-4 pt-2 border-t border-slate-200 space-y-4">
+                            <div>
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-xs font-semibold text-slate-500">Cadena QR original:</span>
+                                    <button id="btn-copy-raw" type="button" class="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">Copiar crudo</button>
+                                </div>
+                                <pre id="raw-text-output" class="bg-slate-900 text-emerald-300 p-3 rounded-xl text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all"></pre>
+                            </div>
+
+                            <div>
+                                <span class="block text-xs font-semibold text-slate-500 mb-2">Desglose EMVCo TLV (Tag - Length - Value):</span>
+                                <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                                    <table class="w-full text-left text-xs">
+                                        <thead class="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
+                                            <tr>
+                                                <th class="py-2 px-3">Tag</th>
+                                                <th class="py-2 px-3">Descripción</th>
+                                                <th class="py-2 px-3">Long.</th>
+                                                <th class="py-2 px-3">Valor</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="tlv-table-body" class="divide-y divide-slate-100 font-mono">
+                                            <!-- Se llena dinámicamente -->
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. ESCÁNER DE CÁMARA E IMAGEN -->
+        <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="font-display font-bold text-base sm:text-lg text-slate-900">Escáner con Cámara</h2>
+                    <p class="text-xs text-slate-500">Apuntá al código QR de pago para detectar el comercio automáticamente</p>
+                </div>
+
+                <!-- Selector de Cámara -->
+                <div class="flex items-center gap-2">
+                    <select id="camera-select" aria-label="Seleccionar cámara"
+                        class="hidden text-xs sm:text-sm bg-slate-50 border border-slate-300 text-slate-800 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500 max-w-[200px]">
+                    </select>
+                </div>
+            </div>
+
+            <!-- Visor de Cámara -->
+            <div class="relative rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 min-h-[260px] flex flex-col items-center justify-center">
+                <div id="qr-reader" class="w-full"></div>
+
+                <!-- Placeholder cuando la cámara está apagada -->
+                <div id="camera-placeholder" class="p-6 text-center space-y-3">
+                    <div class="w-14 h-14 rounded-2xl bg-slate-800 text-slate-300 mx-auto flex items-center justify-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                    </div>
+                    <p class="text-slate-300 text-sm max-w-xs mx-auto">La cámara está detenida. Tocá <strong>Iniciar escáner</strong> o subí una captura de pantalla del QR.</p>
+                </div>
+            </div>
+
+            <!-- Controles de Cámara y Subida de Archivo -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button id="btn-toggle-camera" type="button"
+                    class="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition cursor-pointer">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                    </svg>
+                    <span id="btn-camera-text">Iniciar escáner</span>
+                </button>
+
+                <label for="qr-file-input"
+                    class="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    <span>Subir imagen de QR</span>
+                    <input id="qr-file-input" type="file" accept="image/*" class="hidden">
+                </label>
+            </div>
+            <!-- Elemento oculto requerido para decodificar archivos sin interferir con el visor activo -->
+            <div id="qr-file-reader-hidden" class="hidden"></div>
+        </section>
+
+        <!-- 3. SIMULADOR / ENTRADA MANUAL -->
+        <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 class="font-display font-bold text-base text-slate-900">Prueba manual / Simulador</h2>
+                    <p class="text-xs text-slate-500">Pegá el texto leído de un QR para extraer el comercio sin usar la cámara</p>
+                </div>
+                <button id="btn-load-example" type="button"
+                    class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold transition cursor-pointer">
+                    Probar con ejemplo
+                </button>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2.5">
+                <input id="manual-qr-input" type="text" placeholder="Ej: 00020101021133580014ar.com.okpagos...5913MUNDO OUTDOOR..."
+                    class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white">
+                <button id="btn-parse-manual" type="button"
+                    class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-sm transition cursor-pointer shrink-0">
+                    Extraer datos
+                </button>
+            </div>
+        </section>
+
+        <!-- 4. HISTORIAL RECIENTE (localStorage) -->
+        <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="font-display font-bold text-base text-slate-900">Historial reciente</h2>
+                    <p class="text-xs text-slate-500">Últimos comercios detectados en este dispositivo</p>
+                </div>
+                <button id="btn-clear-history" type="button"
+                    class="hidden text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg transition cursor-pointer">
+                    Limpiar historial
+                </button>
+            </div>
+
+            <div id="history-empty" class="text-center py-4 text-xs text-slate-400">
+                Todavía no hay escaneos guardados.
+            </div>
+
+            <ul id="history-list" class="divide-y divide-slate-100">
+                <!-- Items generados dinámicamente -->
+            </ul>
+        </section>
+
+    </main>
+
+    <footer class="max-w-3xl w-full mx-auto px-4 py-6 text-center text-xs text-slate-400">
+        Procesamiento 100% local en tu navegador · Compatible con estándar EMVCo Merchant Presented Mode.
+    </footer>
+
+    <script>
+        /**
+         * Constantes y Estado Global
+         */
+        const EXAMPLE_QR_STRING = "00020101021133580014ar.com.okpagos0136a9a43d9c-3eb5-4d4b-9a67-14fd88c8790e5202005802AR5913MUNDO OUTDOOR6012BAHIA BLANCA5302326304861B";
+        const STORAGE_KEY = "qr_comercio_history_v1";
+
+        let html5QrCode = null;
+        let isScanning = false;
+        let soundEnabled = true;
+        let lastDetectedRaw = "";
+        let lastDetectedTime = 0;
+        let currentParsedData = null;
+
+        // Diccionario de Tags estándar EMVCo QR
+        const EMV_TAG_NAMES = {
+            "00": "Formato Payload (Version)",
+            "01": "Tipo de Iniciación (11=Estático, 12=Dinámico)",
+            "26": "Info Cuenta Comercio (Template)",
+            "33": "Info Cuenta Comercio / Red (Template)",
+            "52": "Categoría del Comercio (MCC)",
+            "53": "Moneda (032/32 = ARS)",
+            "54": "Monto de la Transacción",
+            "58": "Código de País",
+            "59": "Nombre del Comercio",
+            "60": "Ciudad del Comercio",
+            "61": "Código Postal",
+            "62": "Datos Adicionales",
+            "63": "CRC (Suma de verificación)"
+        };
+
+        /**
+         * Parser TLV (Tag - Length - Value) estricto según estándar EMVCo
+         * Recorre la cadena leyendo:
+         * - tag: 2 dígitos
+         * - len: 2 dígitos (entero base 10)
+         * - val: len caracteres siguientes
+         */
+        function parseEmvTlv(rawString) {
+            const cleanStr = (rawString || "").trim();
+            const tags = [];
+            let i = 0;
+
+            while (i + 4 <= cleanStr.length) {
+                const tag = cleanStr.slice(i, i + 2);
+                const lenStr = cleanStr.slice(i + 2, i + 4);
+                const len = parseInt(lenStr, 10);
+
+                // Validación de integridad TLV
+                if (isNaN(len) || len < 0 || (i + 4 + len) > cleanStr.length) {
+                    break;
+                }
+
+                const val = cleanStr.slice(i + 4, i + 4 + len);
+                tags.push({
+                    tag,
+                    length: len,
+                    value: val,
+                    description: EMV_TAG_NAMES[tag] || (parseInt(tag, 10) >= 2 && parseInt(tag, 10) <= 51 ? "Identificador de Red / Pago" : "Campo EMVCo")
+                });
+
+                i += 4 + len;
+            }
+
+            return tags;
+        }
+
+        /**
+         * Extrae la información relevante de comercio desde los tags TLV decodificados
+         */
+        function extractMerchantInfo(rawString) {
+            const tags = parseEmvTlv(rawString);
+            const tagMap = {};
+            tags.forEach(item => {
+                tagMap[item.tag] = item.value;
+            });
+
+            // Tag 59: Nombre del Comercio (Principal)
+            const merchantName = tagMap["59"] ? tagMap["59"].trim() : null;
+
+            // Tag 60: Ciudad
+            const merchantCity = tagMap["60"] ? tagMap["60"].trim() : "No especificada";
+
+            // Tag 58 y 53: País y Moneda
+            const country = tagMap["58"] || "—";
+            const currencyCode = tagMap["53"];
+            const currencyLabel = (currencyCode === "032" || currencyCode === "32") ? "ARS ($)" : (currencyCode || "—");
+
+            // Buscar proveedor o dominio dentro de los tags de cuenta de comercio (26 al 51, ej. Tag 33 en OkPagos)
+            let provider = "No especificado";
+            for (const item of tags) {
+                const tagNum = parseInt(item.tag, 10);
+                if (tagNum >= 26 && tagNum <= 51) {
+                    const subTags = parseEmvTlv(item.value);
+                    const sub00 = subTags.find(st => st.tag === "00");
+                    if (sub00 && sub00.value) {
+                        provider = sub00.value;
+                        break;
+                    }
+                }
+            }
+
+            return {
+                isValidEmv: tags.length >= 3 && Boolean(merchantName),
+                merchantName: merchantName || "Comercio no encontrado (Sin Tag 59)",
+                hasTag59: Boolean(merchantName),
+                merchantCity,
+                provider,
+                countryAndCurrency: `${country} / ${currencyLabel}`,
+                raw: rawString.trim(),
+                tags
+            };
+        }
+
+        /**
+         * Feedback sonoro suave con Web Audio API (sin archivos externos)
+         */
+        function playBeep() {
+            if (!soundEnabled) return;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(880, ctx.currentTime); // Nota La5 limpia
+                osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.08); // Sube a Re6
+
+                gain.gain.setValueAtTime(0.12, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
+
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                osc.start();
+                osc.stop(ctx.currentTime + 0.17);
+            } catch (e) {
+                // Ignorar si el navegador bloquea el audio antes de interacción
+            }
+        }
+
+        /**
+         * Notificación visual tipo Toast (nunca alert())
+         */
+        let toastTimeout = null;
+        function showToast(message, isError = false) {
+            const container = document.getElementById("toast-container");
+            const box = document.getElementById("toast-box");
+            const text = document.getElementById("toast-text");
+
+            text.textContent = message;
+            box.className = isError
+                ? "bg-rose-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 border border-rose-700"
+                : "bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 border border-slate-700";
+
+            container.classList.remove("opacity-0", "translate-y-4");
+            container.classList.add("opacity-100", "translate-y-0");
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                container.classList.remove("opacity-100", "translate-y-0");
+                container.classList.add("opacity-0", "translate-y-4");
+            }, 2600);
+        }
+
+        /**
+         * Copiar texto al portapapeles compatible con iFrames y móviles
+         */
+        function copyToClipboard(text, successMsg = "Copiado al portapapeles") {
+            if (!text) return;
+            const textArea = document.createElement("textarea");
+            textArea.value = text;
+            textArea.style.position = "fixed";
+            textArea.style.left = "-9999px";
+            document.body.appendChild(textArea);
+            textArea.select();
+            try {
+                document.execCommand("copy");
+                showToast(successMsg);
+            } catch (err) {
+                showToast("No se pudo copiar el texto", true);
+            }
+            document.body.removeChild(textArea);
+        }
+
+        /**
+         * Renderiza el resultado extraído en la tarjeta principal
+         */
+        function handleQrDetected(rawText, source = "Cámara") {
+            const trimmed = (rawText || "").trim();
+            if (!trimmed) {
+                showToast("El texto del QR está vacío", true);
+                return;
+            }
+
+            // Evitar lecturas duplicadas consecutivas en menos de 2.5 segundos desde la cámara
+            const now = Date.now();
+            if (source === "Cámara" && trimmed === lastDetectedRaw && (now - lastDetectedTime) < 2500) {
+                return;
+            }
+            lastDetectedRaw = trimmed;
+            lastDetectedTime = now;
+
+            const parsed = extractMerchantInfo(trimmed);
+            currentParsedData = parsed;
+
+            playBeep();
+
+            // Actualizar UI de la tarjeta de resultado
+            document.getElementById("empty-result-state").classList.add("hidden");
+            document.getElementById("active-result-state").classList.remove("hidden");
+
+            const resultCard = document.getElementById("result-card");
+            resultCard.classList.remove("animate-detected");
+            void resultCard.offsetWidth; // Reiniciar animación
+            resultCard.classList.add("animate-detected");
+
+            const statusDot = document.getElementById("status-dot");
+            const statusBadge = document.getElementById("status-badge");
+
+            if (parsed.hasTag59) {
+                resultCard.classList.replace("border-slate-200", "border-emerald-500");
+                resultCard.classList.replace("border-amber-400", "border-emerald-500");
+                statusDot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400";
+                statusBadge.textContent = `QR Detectado (${source})`;
+            } else {
+                resultCard.classList.replace("border-slate-200", "border-amber-400");
+                resultCard.classList.replace("border-emerald-500", "border-amber-400");
+                statusDot.className = "w-2.5 h-2.5 rounded-full bg-amber-400";
+                statusBadge.textContent = `QR Leído - Formato no estándar`;
+            }
+
+            const timeStr = new Date().toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+            document.getElementById("result-timestamp").textContent = timeStr;
+
+            // Mostrar campos extraídos
+            document.getElementById("merchant-name-output").textContent = parsed.merchantName;
+            document.getElementById("merchant-city-output").textContent = parsed.merchantCity;
+            document.getElementById("merchant-provider-output").textContent = parsed.provider;
+            document.getElementById("merchant-country-output").textContent = parsed.countryAndCurrency;
+            document.getElementById("raw-text-output").textContent = parsed.raw;
+
+            // Llenar tabla TLV
+            const tbody = document.getElementById("tlv-table-body");
+            tbody.innerHTML = "";
+            if (parsed.tags.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" class="py-3 px-3 text-slate-500 font-sans">No se detectaron etiquetas TLV EMVCo válidas en esta cadena.</td></tr>`;
+            } else {
+                parsed.tags.forEach(t => {
+                    const isHighlight = t.tag === "59" || t.tag === "60";
+                    const tr = document.createElement("tr");
+                    tr.className = isHighlight ? "bg-emerald-50/70 font-semibold text-slate-900" : "text-slate-700";
+                    tr.innerHTML = `
+                        <td class="py-2 px-3 font-bold text-emerald-700">${t.tag}</td>
+                        <td class="py-2 px-3 font-sans">${t.description}</td>
+                        <td class="py-2 px-3 text-slate-500">${String(t.length).padStart(2, "0")}</td>
+                        <td class="py-2 px-3 break-all">${escapeHtml(t.value)}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            }
+
+            // Guardar en historial si se extrajo el nombre del comercio
+            if (parsed.hasTag59) {
+                saveToHistory({
+                    merchantName: parsed.merchantName,
+                    city: parsed.merchantCity,
+                    provider: parsed.provider,
+                    raw: parsed.raw,
+                    timestamp: new Date().toISOString()
+                });
+            }
+        }
+
+        function escapeHtml(str) {
+            return str
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        /**
+         * Gestión del Historial en localStorage
+         */
+        function getHistory() {
+            try {
+                return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+            } catch {
+                return [];
+            }
+        }
+
+        function saveToHistory(entry) {
+            let history = getHistory();
+            // Evitar duplicado consecutivo idéntico
+            if (history.length > 0 && history[0].raw === entry.raw) {
+                history[0].timestamp = entry.timestamp;
+            } else {
+                history.unshift(entry);
+            }
+            // Mantener últimos 15 registros
+            history = history.slice(0, 15);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+            renderHistory();
+        }
+
+        function renderHistory() {
+            const history = getHistory();
+            const listEl = document.getElementById("history-list");
+            const emptyEl = document.getElementById("history-empty");
+            const clearBtn = document.getElementById("btn-clear-history");
+
+            listEl.innerHTML = "";
+
+            if (history.length === 0) {
+                emptyEl.classList.remove("hidden");
+                clearBtn.classList.add("hidden");
+                return;
+            }
+
+            emptyEl.classList.add("hidden");
+            clearBtn.classList.remove("hidden");
+
+            history.forEach((item) => {
+                const dateObj = new Date(item.timestamp);
+                const formattedDate = dateObj.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" }) + " " +
+                    dateObj.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+
+                const li = document.createElement("li");
+                li.className = "py-3 flex items-center justify-between gap-3";
+                li.innerHTML = `
+                    <div class="min-w-0 flex-1 cursor-pointer group" data-action="inspect">
+                        <p class="font-bold text-sm sm:text-base text-slate-900 group-hover:text-emerald-700 transition truncate">${escapeHtml(item.merchantName)}</p>
+                        <p class="text-xs text-slate-500 truncate">${escapeHtml(item.city)} · ${formattedDate}</p>
+                    </div>
+                    <button type="button" data-action="copy"
+                        class="shrink-0 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-800 text-xs font-semibold transition cursor-pointer">
+                        Copiar
+                    </button>
+                `;
+
+                li.querySelector('[data-action="inspect"]').addEventListener("click", () => {
+                    handleQrDetected(item.raw, "Historial");
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                });
+
+                li.querySelector('[data-action="copy"]').addEventListener("click", () => {
+                    copyToClipboard(item.merchantName, `Copiado: ${item.merchantName}`);
+                });
+
+                listEl.appendChild(li);
+            });
+        }
+
+        /**
+         * Control de Cámara con html5-qrcode
+         */
+        async function populateCameras() {
+            const select = document.getElementById("camera-select");
+            try {
+                const devices = await Html5Qrcode.getCameras();
+                if (devices && devices.length > 0) {
+                    select.innerHTML = "";
+                    devices.forEach((device, idx) => {
+                        const option = document.createElement("option");
+                        option.value = device.id;
+                        option.text = device.label || `Cámara ${idx + 1}`;
+                        select.appendChild(option);
+                    });
+
+                    // Seleccionar cámara trasera por defecto si existe en las etiquetas
+                    const backCam = devices.find(d => /back|rear|trasera|environment/i.test(d.label));
+                    if (backCam) {
+                        select.value = backCam.id;
+                    }
+                    select.classList.remove("hidden");
+                }
+            } catch (err) {
+                // Los permisos se solicitarán al iniciar el escáner
+            }
+        }
+
+        async function startScanner() {
+            const placeholder = document.getElementById("camera-placeholder");
+            const btnText = document.getElementById("btn-camera-text");
+            const btnToggle = document.getElementById("btn-toggle-camera");
+            const select = document.getElementById("camera-select");
+
+            try {
+                if (!html5QrCode) {
+                    html5QrCode = new Html5Qrcode("qr-reader");
+                }
+
+                placeholder.classList.add("hidden");
+
+                const config = {
+                    fps: 12,
+                    qrbox: (viewfinderWidth, viewfinderHeight) => {
+                        const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+                        const boxSize = Math.max(180, Math.floor(minEdge * 0.72));
+                        return { width: boxSize, height: boxSize };
+                    },
+                    aspectRatio: 1.333334
+                };
+
+                // Si ya hay una cámara seleccionada en el dropdown usar su ID, sino pedir cámara trasera ("environment")
+                const cameraConfig = (select.value && !select.classList.contains("hidden"))
+                    ? { deviceId: { exact: select.value } }
+                    : { facingMode: "environment" };
+
+                await html5QrCode.start(
+                    cameraConfig,
+                    config,
+                    (decodedText) => {
+                        handleQrDetected(decodedText, "Cámara");
+                    },
+                    () => {
+                        // Error silencioso por frame sin QR
+                    }
+                );
+
+                isScanning = true;
+                btnText.textContent = "Detener escáner";
+                btnToggle.classList.replace("bg-slate-900", "bg-rose-600");
+                btnToggle.classList.replace("hover:bg-slate-800", "hover:bg-rose-700");
+
+                // Una vez otorgado el permiso, poblar lista completa de cámaras si estaba vacía
+                if (select.classList.contains("hidden")) {
+                    await populateCameras();
+                }
+            } catch (err) {
+                placeholder.classList.remove("hidden");
+                isScanning = false;
+                showToast("No se pudo acceder a la cámara. Verificá los permisos.", true);
+            }
+        }
+
+        async function stopScanner() {
+            const placeholder = document.getElementById("camera-placeholder");
+            const btnText = document.getElementById("btn-camera-text");
+            const btnToggle = document.getElementById("btn-toggle-camera");
+
+            if (html5QrCode && isScanning) {
+                try {
+                    await html5QrCode.stop();
+                } catch (e) {
+                    // Ignorar error al detener
+                }
+            }
+
+            isScanning = false;
+            placeholder.classList.remove("hidden");
+            btnText.textContent = "Iniciar escáner";
+            btnToggle.classList.replace("bg-rose-600", "bg-slate-900");
+            btnToggle.classList.replace("hover:bg-rose-700", "hover:bg-slate-800");
+        }
+
+        /**
+         * Inicialización de Eventos al cargar el DOM
+         */
+        document.addEventListener("DOMContentLoaded", () => {
+            renderHistory();
+
+            // Botón Iniciar / Detener cámara
+            document.getElementById("btn-toggle-camera").addEventListener("click", async () => {
+                if (isScanning) {
+                    await stopScanner();
+                } else {
+                    await startScanner();
+                }
+            });
+
+            // Cambio de cámara en el selector
+            document.getElementById("camera-select").addEventListener("change", async () => {
+                if (isScanning) {
+                    await stopScanner();
+                    await startScanner();
+                }
+            });
+
+            // Escaneo desde archivo de imagen
+            document.getElementById("qr-file-input").addEventListener("change", async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                try {
+                    const fileScanner = new Html5Qrcode("qr-file-reader-hidden");
+                    const decodedText = await fileScanner.scanFile(file, true);
+                    handleQrDetected(decodedText, "Imagen");
+                    fileScanner.clear();
+                } catch (err) {
+                    showToast("No se encontró un código QR válido en la imagen", true);
+                } finally {
+                    e.target.value = ""; // Permitir volver a subir el mismo archivo
+                }
+            });
+
+            // Botón "Probar con ejemplo"
+            document.getElementById("btn-load-example").addEventListener("click", () => {
+                const input = document.getElementById("manual-qr-input");
+                input.value = EXAMPLE_QR_STRING;
+                handleQrDetected(EXAMPLE_QR_STRING, "Ejemplo");
+            });
+
+            // Botón "Extraer datos" manual
+            document.getElementById("btn-parse-manual").addEventListener("click", () => {
+                const val = document.getElementById("manual-qr-input").value;
+                if (!val.trim()) {
+                    showToast("Pegá primero el texto de un código QR", true);
+                    return;
+                }
+                handleQrDetected(val, "Manual");
+            });
+
+            // Enter en el input manual
+            document.getElementById("manual-qr-input").addEventListener("keydown", (e) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    document.getElementById("btn-parse-manual").click();
+                }
+            });
+
+            // Copiar nombre del comercio
+            document.getElementById("btn-copy-name").addEventListener("click", () => {
+                if (currentParsedData && currentParsedData.hasTag59) {
+                    copyToClipboard(currentParsedData.merchantName, `Copiado: ${currentParsedData.merchantName}`);
+                }
+            });
+
+            // Copiar cadena cruda
+            document.getElementById("btn-copy-raw").addEventListener("click", () => {
+                if (currentParsedData && currentParsedData.raw) {
+                    copyToClipboard(currentParsedData.raw, "Texto crudo copiado");
+                }
+            });
+
+            // Toggle de sonido
+            document.getElementById("btn-sound-toggle").addEventListener("click", () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById("sound-label").textContent = soundEnabled ? "Sonido: ON" : "Sonido: OFF";
+                document.getElementById("sound-icon").innerHTML = soundEnabled
+                    ? `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-emerald-600" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9.383 3.076A1 1 0 0110 4v12a1 1 0 01-1.707.707L4.586 13H2a1 1 0 01-1-1V8a1 1 0 011-1h2.586l3.707-3.707a1 1 0 011.09-.217zM14.657 2.929a1 1 0 011.414 0A9.972 9.972 0 0119 10a9.972 9.972 0 01-2.929 7.071 1 1 0 01-1.414-1.414A7.971 7.971 0 0017 10c0-2.21-.894-4.208-2.343-5.657a1 1 0 010-1.414zm-2.829 2.828a1 1 0 011.415 0A5.983 5.983 0 0115 10a5.984 5.984 0 01-1.757 4.243 1 1 0 01-1.415-1.415A3.984 3.984 0 0013 10a3.983 3.983 0 00-1.172-2.828 1 1 0 010-1.415z" clip-rule="evenodd" /></svg>`
+                    : `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9.383 3.076A1 1 0 0110 4v12a1 1 0 01-1.707.707L4.586 13H2a1 1 0 01-1-1V8a1 1 0 011-1h2.586l3.707-3.707a1 1 0 011.09-.217zM12.293 7.293a1 1 0 011.414 0L15 8.586l1.293-1.293a1 1 0 111.414 1.414L16.414 10l1.293 1.293a1 1 0 01-1.414 1.414L15 11.414l-1.293 1.293a1 1 0 01-1.414-1.414L13.586 10l-1.293-1.293a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>`;
+                showToast(soundEnabled ? "Sonido activado" : "Sonido silenciado");
+            });
+
+            // Limpiar historial
+            document.getElementById("btn-clear-history").addEventListener("click", () => {
+                localStorage.removeItem(STORAGE_KEY);
+                renderHistory();
+                showToast("Historial borrado");
+            });
+        });
+    </script>
+</body>
+</html>
