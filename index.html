@@ -56,6 +56,15 @@
         .animate-detected {
             animation: highlightPulse 0.5s ease-out;
         }
+        /* Barra de progreso de 3 segundos para el toast de comercio */
+        @keyframes toastProgress {
+            from { transform: scaleX(1); }
+            to { transform: scaleX(0); }
+        }
+        .animate-toast-progress {
+            transform-origin: left;
+            animation: toastProgress 3000ms linear forwards;
+        }
     </style>
 </head>
 <body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col antialiased selection:bg-emerald-200 selection:text-emerald-950">
@@ -92,6 +101,30 @@
     <div id="toast-container" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-300 opacity-0 translate-y-4">
         <div id="toast-box" class="bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 border border-slate-700">
             <span id="toast-text">Mensaje</span>
+        </div>
+    </div>
+
+    <!-- Toast Destacado de 3 Segundos con el NOMBRE del Comercio Escaneado -->
+    <div id="merchant-toast" role="status" aria-live="assertive"
+        class="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none transition-all duration-300 opacity-0 -translate-y-4 scale-95">
+        <div class="bg-slate-950/95 backdrop-blur-md text-white rounded-2xl shadow-2xl border-2 border-emerald-500 overflow-hidden">
+            <div class="p-4 flex items-center gap-3.5">
+                <div class="w-11 h-11 rounded-xl bg-emerald-500 text-slate-950 flex items-center justify-center shrink-0 shadow-md">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <span class="block text-[11px] font-bold uppercase tracking-wider text-emerald-400">Comercio Escaneado</span>
+                    <p id="merchant-toast-name" class="font-display font-extrabold text-xl sm:text-2xl text-white truncate leading-tight mt-0.5">
+                        —
+                    </p>
+                </div>
+            </div>
+            <!-- Barra de progreso de 3 segundos -->
+            <div class="h-1.5 w-full bg-slate-800">
+                <div id="merchant-toast-bar" class="h-full bg-emerald-400 w-full"></div>
+            </div>
         </div>
     </div>
 
@@ -463,6 +496,33 @@
         }
 
         /**
+         * Muestra el Toast destacado durante exactamente 3 segundos (3000ms) con el NOMBRE del comercio
+         */
+        let merchantToastTimeout = null;
+        function showMerchantToast(merchantName) {
+            const toast = document.getElementById("merchant-toast");
+            const nameEl = document.getElementById("merchant-toast-name");
+            const barEl = document.getElementById("merchant-toast-bar");
+
+            nameEl.textContent = merchantName;
+
+            // Reiniciar animación de la barra de progreso de 3 segundos de forma limpia
+            barEl.classList.remove("animate-toast-progress");
+            void barEl.offsetWidth;
+            barEl.classList.add("animate-toast-progress");
+
+            // Mostrar toast con transición suave
+            toast.classList.remove("opacity-0", "-translate-y-4", "scale-95");
+            toast.classList.add("opacity-100", "translate-y-0", "scale-100");
+
+            clearTimeout(merchantToastTimeout);
+            merchantToastTimeout = setTimeout(() => {
+                toast.classList.remove("opacity-100", "translate-y-0", "scale-100");
+                toast.classList.add("opacity-0", "-translate-y-4", "scale-95");
+            }, 3000);
+        }
+
+        /**
          * Copiar texto al portapapeles compatible con iFrames y móviles
          */
         function copyToClipboard(text, successMsg = "Copiado al portapapeles") {
@@ -504,6 +564,9 @@
             currentParsedData = parsed;
 
             playBeep();
+
+            // Mostrar toast destacado de 3 segundos con el nombre del comercio
+            showMerchantToast(parsed.merchantName);
 
             // Actualizar UI de la tarjeta de resultado
             document.getElementById("empty-result-state").classList.add("hidden");
